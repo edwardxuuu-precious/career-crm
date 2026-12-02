@@ -305,7 +305,10 @@ export function filterRecords(
     if (filter.unreadOnly && !isUnreadHot(record)) return false;
     if (filter.backlogOnly && record.stage !== "todo_apply") return false;
     if (filter.hasJdOnly && !record.jdSummary?.trim()) return false;
-    if (filter.batch !== "all" && (record.batchTag ?? "").trim() !== filter.batch) {
+    if (
+      filter.batch !== "all" &&
+      (record.batchTag?.trim() || "未分组") !== filter.batch
+    ) {
       return false;
     }
     if (

@@ -1,8 +1,6 @@
+import demoSeed from "../../data/demo.json";
 import type { DataFilePayload, StorageMode } from "../domain/types.ts";
-import {
-  DEFAULT_WORKSPACE_CONFIG,
-  parseDataFilePayload,
-} from "../domain/validation.ts";
+import { parseDataFilePayload } from "../domain/validation.ts";
 
 export const FALLBACK_STORAGE_KEY = "career_crm_fallback_v1";
 
@@ -24,12 +22,8 @@ function isJsonResponse(response: Response): boolean {
   return contentType.toLowerCase().includes("application/json");
 }
 
-function createEmptyBrowserPayload(): DataFilePayload {
-  return {
-    version: 1,
-    config: { ...DEFAULT_WORKSPACE_CONFIG },
-    records: [],
-  };
+function createDemoBrowserPayload(): DataFilePayload {
+  return parseDataFilePayload(demoSeed);
 }
 
 function parseServerEnvelope(raw: unknown): WorkspaceApiResult | null {
@@ -44,12 +38,12 @@ function readFallbackFromStorage(): WorkspaceApiResult {
   try {
     const rawText = window.localStorage.getItem(FALLBACK_STORAGE_KEY);
     if (!rawText) {
-      return { mode: "browser", payload: createEmptyBrowserPayload() };
+      return { mode: "browser", payload: createDemoBrowserPayload() };
     }
     const parsedJson: unknown = JSON.parse(rawText);
     return { mode: "browser", payload: parseDataFilePayload(parsedJson) };
   } catch {
-    return { mode: "browser", payload: createEmptyBrowserPayload() };
+    return { mode: "browser", payload: createDemoBrowserPayload() };
   }
 }
 
@@ -148,5 +142,5 @@ export async function resetWorkspaceData(): Promise<WorkspaceApiResult> {
   }
 
   clearFallbackStorage();
-  return { mode: "browser", payload: createEmptyBrowserPayload() };
+  return { mode: "browser", payload: createDemoBrowserPayload() };
 }

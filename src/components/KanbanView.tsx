@@ -114,7 +114,7 @@ export function KanbanView({
         <span className="kanban-hint">拖拽卡片跨列流转阶段，支持操作撤销</span>
       </div>
 
-      <div className="kanban-board">
+      <div className={`kanban-board scope-${kanbanScope}`}>
         {columns.map((col) => {
           const items = grouped.get(col.id) ?? [];
           const isDropTarget = dragOverStage === col.id;

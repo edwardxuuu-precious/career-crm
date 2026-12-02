@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { parseTimeKey } from "../domain/filters.ts";
 import { findPrivacyWarnings } from "../domain/privacy.ts";
 import {
   ACTIVE_STAGES,
@@ -837,24 +838,30 @@ export function DetailDrawer({
 
                 <div className="timeline-list">
                   {record.history.length > 0 ? (
-                    record.history.map((entry, idx) => (
-                      <div key={`${entry.time}-${idx}`} className="timeline-item">
-                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                          <span className="timeline-item-time tabular-nums">
-                            {entry.time}
-                          </span>
-                          <span className="timeline-item-event">{entry.event}</span>
+                    record.history
+                      .map((entry, originalIndex) => ({ entry, originalIndex }))
+                      .sort((a, b) => {
+                        const diff = parseTimeKey(b.entry.time) - parseTimeKey(a.entry.time);
+                        return diff !== 0 ? diff : a.originalIndex - b.originalIndex;
+                      })
+                      .map(({ entry, originalIndex }) => (
+                        <div key={`${entry.time}-${originalIndex}`} className="timeline-item">
+                          <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                            <span className="timeline-item-time tabular-nums">
+                              {entry.time}
+                            </span>
+                            <span className="timeline-item-event">{entry.event}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => onDeleteHistoryLog(record.id, originalIndex)}
+                            aria-label="删除该条跟进记录"
+                          >
+                            删除
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => onDeleteHistoryLog(record.id, idx)}
-                          aria-label="删除该条跟进记录"
-                        >
-                          删除
-                        </button>
-                      </div>
-                    ))
+                      ))
                   ) : (
                     <span style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
                       暂无跟进记录

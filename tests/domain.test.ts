@@ -270,6 +270,12 @@ describe("domain/filters", () => {
       filterRecords(records, { ...DEFAULT_FILTER, batch: "新筛100家" }).map((r) => r.id)
     ).toEqual(["2"]);
     expect(
+      filterRecords(
+        [...records, makeRecord({ id: "4", batchTag: "" })],
+        { ...DEFAULT_FILTER, batch: "未分组" }
+      ).map((r) => r.id)
+    ).toEqual(["4"]);
+    expect(
       filterRecords(records, { ...DEFAULT_FILTER, priority: "P2" }).map((r) => r.id)
     ).toEqual(["3"]);
     expect(

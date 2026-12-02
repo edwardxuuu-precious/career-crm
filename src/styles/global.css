@@ -1059,7 +1059,8 @@ a {
 }
 
 .kanban-col {
-  flex: 0 0 292px;
+  flex: 0 0 264px;
+  min-width: 0;
   min-height: 380px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
@@ -1069,6 +1070,33 @@ a {
   flex-direction: column;
   gap: 10px;
   transition: border-color 0.15s, background-color 0.15s;
+}
+
+@media (min-width: 1120px) {
+  .kanban-board.scope-active5 {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    overflow-x: visible;
+    align-items: stretch;
+  }
+
+  .kanban-board.scope-active5 .kanban-col {
+    flex: initial;
+  }
+}
+
+@media (min-width: 1360px) {
+  .kanban-board.scope-with_backlog6 {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    overflow-x: visible;
+    align-items: stretch;
+  }
+
+  .kanban-board.scope-with_backlog6 .kanban-col {
+    flex: initial;
+  }
 }
 
 .kanban-col.drag-over {
