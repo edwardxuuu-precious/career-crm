@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/local.json
+data/local.*.json
+data/backups/
+.DS_Store
+.env*
+.worktrees/
+.audit/
