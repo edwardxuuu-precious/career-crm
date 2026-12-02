@@ -1205,7 +1205,8 @@ a {
 }
 
 .th-sort-btn {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
   align-items: center;
   gap: 4px;
   padding: 0;
@@ -1213,6 +1214,7 @@ a {
   background: transparent;
   color: inherit;
   font-weight: inherit;
+  cursor: pointer;
 }
 
 .th-sort-btn.active {
@@ -1734,6 +1736,8 @@ a {
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .toast-undo-btn:hover {
