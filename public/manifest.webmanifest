@@ -1,0 +1,17 @@
+{
+  "name": "求职管理 · Career CRM",
+  "short_name": "求职管理",
+  "description": "本地优先、隐私安全的个人求职漏斗与面试备战工作台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F3F4F6",
+  "theme_color": "#1E242B",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
