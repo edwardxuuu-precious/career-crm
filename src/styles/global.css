@@ -1128,42 +1128,107 @@ a {
   color: var(--text-secondary);
 }
 
-.ribbon-select-wrap {
+.ribbon-menu-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+}
+
+.ribbon-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
   padding: 3px 7px;
   margin-left: -7px;
   border-radius: 6px;
-  transition: background-color 140ms ease;
-}
-
-.ribbon-select-wrap:hover {
-  background: var(--bg-hover);
-}
-
-.ribbon-select {
-  appearance: none;
-  -webkit-appearance: none;
-  border: none;
-  background: transparent;
-  padding: 0 14px 0 0;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease;
 }
 
-.ribbon-select:focus {
-  outline: none;
+.ribbon-menu-trigger:hover,
+.ribbon-menu-trigger.open {
+  background: var(--bg-hover);
 }
 
-.ribbon-select-caret {
-  position: absolute;
-  right: 5px;
-  pointer-events: none;
+.ribbon-caret {
   color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 140ms ease;
+}
+
+.ribbon-menu-trigger.open .ribbon-caret {
+  transform: rotate(180deg);
+}
+
+.ribbon-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -7px;
+  min-width: 172px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 40;
+}
+
+.ribbon-menu-popover.compact {
+  min-width: 152px;
+}
+
+.ribbon-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ribbon-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.ribbon-menu-item.active {
+  background: var(--bg-selected);
+  font-weight: 500;
+}
+
+.ribbon-menu-label {
+  flex: 1;
+}
+
+.ribbon-menu-prio {
+  font-weight: 600;
+  min-width: 22px;
+}
+
+.ribbon-menu-desc {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ribbon-menu-check {
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
 .ribbon-meta-btn {

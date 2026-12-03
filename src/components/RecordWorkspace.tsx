@@ -49,6 +49,13 @@ interface RecordWorkspaceProps {
 }
 
 type WorkspaceTab = "overview" | "interview" | "history";
+type RibbonMenu = "stage" | "priority" | "reminder";
+
+const PRIORITY_MENU_DESC: Record<(typeof PRIORITIES)[number], string> = {
+  P0: "核心优先",
+  P1: "重点跟进",
+  P2: "常规观察",
+};
 
 const LOG_PRESETS: readonly string[] = [
   "已发新版A版",
@@ -129,7 +136,7 @@ export function RecordWorkspace({
   onCopySuccess,
 }: RecordWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
-  const [reminderOpen, setReminderOpen] = useState(false);
+  const [openRibbonMenu, setOpenRibbonMenu] = useState<RibbonMenu | null>(null);
   const [scriptEditorOpen, setScriptEditorOpen] = useState(false);
   const [logInput, setLogInput] = useState("");
   const [detailInput, setDetailInput] = useState("");
@@ -137,12 +144,12 @@ export function RecordWorkspace({
   const [copied, setCopied] = useState(false);
 
   const logInputRef = useRef<HTMLInputElement | null>(null);
-  const reminderRef = useRef<HTMLDivElement | null>(null);
+  const ribbonRef = useRef<HTMLDivElement | null>(null);
   const undoSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
     setActiveTab("overview");
-    setReminderOpen(false);
+    setOpenRibbonMenu(null);
     setScriptEditorOpen(false);
     setLogInput("");
     setDetailInput("");
@@ -158,19 +165,19 @@ export function RecordWorkspace({
   }, [copied]);
 
   useEffect(() => {
-    if (!reminderOpen) return;
+    if (!openRibbonMenu) return;
     const handleMouseDown = (event: MouseEvent) => {
       if (
-        reminderRef.current &&
+        ribbonRef.current &&
         event.target instanceof Node &&
-        !reminderRef.current.contains(event.target)
+        !ribbonRef.current.contains(event.target)
       ) {
-        setReminderOpen(false);
+        setOpenRibbonMenu(null);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setReminderOpen(false);
+        setOpenRibbonMenu(null);
       }
     };
     document.addEventListener("mousedown", handleMouseDown);
@@ -179,7 +186,7 @@ export function RecordWorkspace({
       document.removeEventListener("mousedown", handleMouseDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [reminderOpen]);
+  }, [openRibbonMenu]);
 
   const avatar = getCompanyAvatar(record.company);
   const stageMeta = STAGE_MAP[record.stage];
@@ -220,7 +227,7 @@ export function RecordWorkspace({
         toastMessage,
       }
     );
-    setReminderOpen(false);
+    setOpenRibbonMenu(null);
   };
 
   const handleCopyScript = async () => {
@@ -377,38 +384,69 @@ export function RecordWorkspace({
             </div>
 
             {/* Inline Property Ribbon */}
-            <div className="property-ribbon">
-              <div className="ribbon-select-wrap">
-                <span
-                  className="stage-dot"
-                  style={{ backgroundColor: stageMeta.color }}
-                  aria-hidden="true"
-                />
-                <select
-                  className="ribbon-select"
+            <div className="property-ribbon" ref={ribbonRef}>
+              <div className="ribbon-menu-wrap">
+                <button
+                  type="button"
+                  className={`ribbon-menu-trigger ${
+                    openRibbonMenu === "stage" ? "open" : ""
+                  }`}
                   aria-label="当前阶段"
-                  value={record.stage}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (isStageId(val)) {
-                      onChangeStage(record.id, val);
-                    }
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={openRibbonMenu === "stage"}
+                  onClick={() =>
+                    setOpenRibbonMenu((prev) => (prev === "stage" ? null : "stage"))
+                  }
                 >
-                  {STAGES.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={12} className="ribbon-select-caret" aria-hidden="true" />
+                  <span
+                    className="stage-dot"
+                    style={{ backgroundColor: stageMeta.color }}
+                    aria-hidden="true"
+                  />
+                  <span>{stageMeta.label}</span>
+                  <ChevronDown size={12} className="ribbon-caret" aria-hidden="true" />
+                </button>
+                {openRibbonMenu === "stage" ? (
+                  <div className="ribbon-menu-popover" role="menu" aria-label="切换阶段">
+                    {STAGES.map((stage) => {
+                      const active = stage.id === record.stage;
+                      return (
+                        <button
+                          key={stage.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={`ribbon-menu-item ${active ? "active" : ""}`}
+                          onClick={() => {
+                            if (stage.id !== record.stage) {
+                              onChangeStage(record.id, stage.id);
+                            }
+                            setOpenRibbonMenu(null);
+                          }}
+                        >
+                          <span
+                            className="stage-dot"
+                            style={{ backgroundColor: stage.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="ribbon-menu-label">{stage.label}</span>
+                          {active ? <Check size={12} className="ribbon-menu-check" /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
 
-              <div className="ribbon-select-wrap">
-                <select
-                  className="ribbon-select"
+              <div className="ribbon-menu-wrap">
+                <button
+                  type="button"
+                  className={`ribbon-menu-trigger ${
+                    openRibbonMenu === "priority" ? "open" : ""
+                  }`}
                   aria-label="当前优先级"
-                  value={record.priority}
+                  aria-haspopup="menu"
+                  aria-expanded={openRibbonMenu === "priority"}
                   style={{
                     color:
                       record.priority === "P0"
@@ -416,25 +454,64 @@ export function RecordWorkspace({
                         : "var(--text-secondary)",
                     fontWeight: record.priority === "P0" ? 600 : 500,
                   }}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (isPriority(val) && val !== record.priority) {
-                      onUpdateRecord(
-                        record.id,
-                        { priority: val },
-                        { recordUndo: true, undoLabel: "撤销修改优先级" }
-                      );
-                    }
-                  }}
+                  onClick={() =>
+                    setOpenRibbonMenu((prev) =>
+                      prev === "priority" ? null : "priority"
+                    )
+                  }
                 >
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={12} className="ribbon-select-caret" aria-hidden="true" />
+                  <span>{record.priority}</span>
+                  <ChevronDown size={12} className="ribbon-caret" aria-hidden="true" />
+                </button>
+                {openRibbonMenu === "priority" ? (
+                  <div
+                    className="ribbon-menu-popover compact"
+                    role="menu"
+                    aria-label="切换优先级"
+                  >
+                    {PRIORITIES.map((p) => {
+                      const active = p === record.priority;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          className={`ribbon-menu-item ${active ? "active" : ""}`}
+                          onClick={() => {
+                            if (p !== record.priority) {
+                              onUpdateRecord(
+                                record.id,
+                                { priority: p },
+                                { recordUndo: true, undoLabel: "撤销修改优先级" }
+                              );
+                            }
+                            setOpenRibbonMenu(null);
+                          }}
+                        >
+                          <span
+                            className="ribbon-menu-prio"
+                            style={{
+                              color:
+                                p === "P0"
+                                  ? "var(--p0-color)"
+                                  : "var(--text-primary)",
+                            }}
+                          >
+                            {p}
+                          </span>
+                          <span className="ribbon-menu-desc">
+                            {PRIORITY_MENU_DESC[p]}
+                          </span>
+                          {active ? <Check size={12} className="ribbon-menu-check" /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
+
+              <span className="ribbon-sep" aria-hidden="true">·</span>
 
               <button
                 type="button"
@@ -473,18 +550,22 @@ export function RecordWorkspace({
                 </>
               ) : null}
 
-              <div className="reminder-wrap" ref={reminderRef}>
+              <div className="reminder-wrap">
                 <button
                   type="button"
                   className={`reminder-btn tabular-nums ${dueClass}`}
-                  onClick={() => setReminderOpen((prev) => !prev)}
-                  aria-expanded={reminderOpen}
+                  onClick={() =>
+                    setOpenRibbonMenu((prev) =>
+                      prev === "reminder" ? null : "reminder"
+                    )
+                  }
+                  aria-expanded={openRibbonMenu === "reminder"}
                 >
                   <Calendar size={12} />
                   <span>{dueLabel}</span>
                 </button>
 
-                {reminderOpen ? (
+                {openRibbonMenu === "reminder" ? (
                   <div className="reminder-popover" role="dialog" aria-label="设置跟进提醒">
                     <span className="reminder-popover-title">跟进提醒日期</span>
                     <div className="reminder-quick-row">
