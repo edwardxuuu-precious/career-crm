@@ -853,9 +853,15 @@ describe("domain/csv & domain/privacy & domain/validation", () => {
     const todoCount = payload.records.filter((r) => r.stage === "todo_apply").length;
     expect(todoCount).toBeGreaterThanOrEqual(3);
 
-    const summary = computeInsights(payload.records);
+    const summary = computeInsights(payload.records, new Date(2026, 11, 3, 14, 0, 0, 0));
     expect(summary.unreadHotCount).toBeGreaterThan(0);
+    expect(summary.overdueCount).toBe(1);
+    expect(summary.dueTodayCount).toBe(1);
+    expect(summary.rottingCount).toBe(4);
     expect(summary.salaryTierCounts.every((tier) => tier.count > 0)).toBe(true);
+
+    const nextActionCount = payload.records.filter((r) => Boolean(r.nextAction)).length;
+    expect(nextActionCount).toBeGreaterThanOrEqual(11);
 
     const prioritySet = new Set(payload.records.map((r) => r.priority));
     expect(prioritySet).toEqual(new Set(PRIORITIES));

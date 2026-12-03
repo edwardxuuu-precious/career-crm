@@ -1,26 +1,38 @@
-# 求职管理 · Career CRM
+# 求职管理 · Career CRM v2
 
-A local-first job search CRM built with Vite, React, TypeScript, and a lightweight Node JSON persistence server. Track active applications across 9 funnel stages, prepare role-specific talking points and interview notes, and keep all personal job data in a gitignored local file.
+A local-first desktop CRM for managing job search pipelines across 9 funnel stages, built with Vite, React, TypeScript, and a Node JSON persistence server.
 
-## Privacy design: local.json and demo.json
+## Privacy design: `local.json` and `demo.json`
 
 The repository separates public sample data from your private search records:
 
-- `data/demo.json` is tracked in git and holds 14 fictional companies covering all 9 stages.
+- `data/demo.json` is tracked in git and holds 14 fictional companies covering all 9 stages, next actions, follow-up due dates, and deal-rotting states.
 - `data/local.json` is listed in `.gitignore` and never committed.
-- On `GET /api/data`, the server reads `data/local.json` if it exists, otherwise it falls back to `data/demo.json`.
-- On `PUT /api/data`, the server writes atomically via a temporary file and rename into `data/local.json`. It never overwrites `data/demo.json`.
+- On `GET /api/data`, the server reads `data/local.json` when present, or falls back to `data/demo.json`.
+- On `PUT /api/data`, the server writes atomically via a temporary file rename into `data/local.json` without modifying `data/demo.json`.
 - On `POST /api/data/reset`, the server removes `data/local.json` and returns `data/demo.json`.
-- If `/api/data` is unreachable (for example on static hosting), the client reads and writes `localStorage` under `career_crm_fallback_v1` and seeds initial state from `data/demo.json`.
+- If `/api/data` is unreachable, the client reads and writes `localStorage` under `career_crm_fallback_v1` and seeds initial state from `data/demo.json`.
 
-## Features
+## Workspace architecture
 
-- **Focus view (`今日聚焦`)**: Groups unread messages (`未读急回`), priority items (`面试推进` and `待我行动`), `P0` resume follow-ups, 48-hour follow-ups, and prioritized backlog targets (`待投递清单`). Each card displays `JD 简介`, `重点切入方向`, `下一步策略`, collapsible `面试详细聊的细节`, copyable warm script cards, and single-click stage advancement with undo.
-- **Kanban view (`漏斗看板`)**: Supports 5 active columns, 6 columns with `待投递清单`, or all 9 columns with drag-and-drop stage transitions and undo.
-- **Table view (`明细表格`)**: Supports bidirectional column sorting, inline stage selectors, JD links, script copying, and detail opening.
-- **Insights view (`数据总览`)**: Shows funnel counts, district distribution, salary tiers (`>=40K`, `30-39K`, `20-29K`, `<20K`, `待核`), batch and source breakdowns, and a clickable priority-by-stage matrix.
-- **Detail drawer (`详情与面试备战`)**: Supports keyboard navigation (`ArrowLeft` and `ArrowRight`), full inline field editing, auto-saving scripts with non-blocking phone/email/keyword checks, newest-first timeline logging, a 4-item due-diligence checklist, and record deletion with undo.
-- **Import and export**: Supports full JSON backup import/export and RFC-4180 CSV export.
+Career CRM v2 runs inside a fixed 100vh desktop shell (`232px` sidebar, `50px` header bar, and full-bleed workspace views):
+
+- **Today Inbox (`inbox`, default view)**: Three-pane workspace with a compact priority queue (`336px`, tabs for `优先待办`, `当前筛选`, and `待投递`), a central editorial stream (Next Action bar, auto-saving copyable script box with non-blocking PII checks, JD analysis, interview talking points, activity timeline, and notes), and an inline-editable `288px` property inspector with a 4-item due-diligence checklist and tags.
+- **High-density Table (`table`)**: Spreadsheet layout with row multi-select checkboxes, inline stage, priority, salary, and follow-up date editing, and a floating **Bulk Action Bar** supporting atomic bulk stage changes, priority updates, due-date assignment, and deletion with single-click undo.
+- **Deal Rotting & Next Action engine (`src/domain/rotting.ts`)**: Evaluates overdue/today `nextDueDate` values and stage-specific inactivity SLAs (`action_now` 1d, `read_waiting` 2d, `sent_unread` / `interviewing` 3d, `resume_review` 4d/7d) to compute rotting alerts and deterministic `getUrgencyScore` ordering.
+- **Pipeline Kanban (`kanban`)**: Supports 5 active columns, 6 columns with `待投递清单`, or all 9 columns, with column average salary and P0 counts, compact 3-line cards, hover micro-actions, and drag-and-drop transitions.
+- **Command Palette (`⌘K` / `Ctrl+K`)**: Instant fuzzy jump across all companies and quick actions (view switching, smart lists, new record, battle plan, JSON/CSV export).
+- **Insights (`insights`)**: Displays active pipeline KPIs, rotting and due counts, clickable funnel/salary/district/batch charts, and a clickable priority-by-stage matrix.
+
+## Keyboard shortcuts
+
+- `⌘K` / `Ctrl+K`: Open or close the Command Palette.
+- `/`: Focus the quick filter input.
+- `1`, `2`, `3`, `4`: Switch between `收件箱`, `列表`, `看板`, and `分析`.
+- `J` / `ArrowDown` and `K` / `ArrowUp`: Navigate the Inbox queue or open Detail Drawer records.
+- `E`: Advance the selected Inbox record to its next funnel stage and move to the next item.
+- `C`: Copy the selected record's outreach script.
+- `Escape`: Close open modals, the Command Palette, the Detail Drawer, or clear table selection.
 
 ## Quick start
 
@@ -33,7 +45,7 @@ pnpm install
 pnpm dev
 ```
 
-Vite serves the frontend on `http://127.0.0.1:5173` and mounts the `/api/data` middleware directly in the same process.
+Vite serves the frontend on `http://127.0.0.1:5173` and mounts `/api/data` in the same process.
 
 ### Production mode
 
@@ -43,63 +55,59 @@ pnpm build
 pnpm start
 ```
 
-`server/index.mjs` serves the built `dist/` assets and `/api/data` endpoints on `http://127.0.0.1:4173`. Set `HOST` or `PORT` environment variables to override the bind address.
+`server/index.mjs` serves `dist/` and `/api/data` on `http://127.0.0.1:4173`. Set `HOST` or `PORT` to override the bind address.
 
 ### macOS one-click launcher
 
-Double-click `scripts/start-app.command` in Finder (or run `./scripts/start-app.command`). The script builds `dist/` if missing, starts `server/index.mjs` when port `4173` is idle, and opens `http://127.0.0.1:4173` in your default browser.
-
-## Install as a desktop PWA
-
-1. Start the app locally with `pnpm start` or `pnpm dev`.
-2. Open the local URL in Chrome or Edge.
-3. Click the **Install** icon in the address bar (or open **Safari -> File -> Add to Dock** on macOS) to run Career CRM in a standalone window.
+Double-click `scripts/start-app.command` in Finder or run `./scripts/start-app.command`. The script builds `dist/` if missing, starts `server/index.mjs` when port `4173` is idle, and opens `http://127.0.0.1:4173`.
 
 ## Data schema
 
-`data/demo.json` and `data/local.json` share the `DataFilePayload` shape defined in `src/domain/types.ts`:
+`data/demo.json` and `data/local.json` share the `DataFilePayload` shape in `src/domain/types.ts`. All fields added in v2 (`nextAction` and `nextDueDate`) are optional, so existing v1 `data/local.json` files load unchanged:
 
 ```json
 {
-  "version": 1,
-  "config": {
-    "appTitle": "求职管理",
-    "profileTagline": "Role focus and target compensation summary",
-    "snapshotLabel": "Workspace label",
-    "privacyKeywords": [],
-    "battlePlan": [
-      { "title": "Section title", "items": ["Actionable rule"] }
-    ]
-  },
-  "records": [
-    {
-      "id": "job-01",
-      "company": "Example Corp",
-      "role": "Senior Product Manager",
-      "salary": "35-48K",
-      "salaryMin": 35,
-      "district": "南山",
-      "address": "District address",
-      "stage": "todo_apply",
-      "priority": "P0",
-      "fundingScale": "Series B",
-      "recruiter": "Recruiter title",
-      "resumeVer": "v3.1",
-      "lastTime": "2026-04-15 10:30",
-      "lastStatus": "Status text",
-      "history": [{ "time": "2026-04-15 10:30", "event": "Event summary" }],
-      "strategy": "Next move",
-      "scriptLabel": "Script label",
-      "script": "Outreach message",
-      "url": "https://example.com/jobs/1",
-      "tags": ["TagA"],
-      "jdSummary": "Role responsibilities and requirements",
-      "pitchAngle": "Key differentiator to emphasize",
-      "interviewDetails": ["Topic 1", "Topic 2"],
-      "sourceType": "官网核验",
-      "batchTag": "首批跟进"
-    }
-  ]
+	"version": 1,
+	"config": {
+		"appTitle": "求职管理",
+		"profileTagline": "Role focus and target compensation summary",
+		"snapshotLabel": "Workspace label",
+		"privacyKeywords": [],
+		"battlePlan": [
+			{ "title": "Section title", "items": ["Actionable rule"] }
+		]
+	},
+	"records": [
+		{
+			"id": "job-01",
+			"company": "Example Corp",
+			"role": "Senior Product Manager",
+			"salary": "35-48K",
+			"salaryMin": 35,
+			"district": "南山",
+			"address": "District address",
+			"stage": "todo_apply",
+			"priority": "P0",
+			"fundingScale": "Series B",
+			"recruiter": "Recruiter title",
+			"resumeVer": "v3.1",
+			"lastTime": "2026-12-03 10:30",
+			"lastStatus": "Status text",
+			"nextAction": "Follow up with hiring manager",
+			"nextDueDate": "2026-12-04",
+			"history": [{ "time": "2026-12-03 10:30", "event": "Event summary" }],
+			"strategy": "Next move",
+			"scriptLabel": "Script label",
+			"script": "Outreach message",
+			"url": "https://example.com/jobs/1",
+			"tags": ["TagA"],
+			"jdSummary": "Role responsibilities and requirements",
+			"pitchAngle": "Key differentiator to emphasize",
+			"interviewDetails": ["Topic 1", "Topic 2"],
+			"sourceType": "官网核验",
+			"batchTag": "首批跟进"
+		}
+	]
 }
 ```
 
