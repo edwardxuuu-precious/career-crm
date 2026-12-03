@@ -219,8 +219,14 @@ export function RecordWorkspace({
                 </span>
               </div>
               <span className="workspace-sub">
-                {record.role} · {record.salary}
-                {record.district ? ` · ${record.district}` : ""}
+                <span>{record.role}</span>
+                <span> · </span>
+                <span className="tabular-nums" style={{ whiteSpace: "nowrap" }}>
+                  {record.salary}
+                </span>
+                {record.district ? (
+                  <span style={{ whiteSpace: "nowrap" }}> · {record.district}</span>
+                ) : null}
               </span>
             </div>
           </div>
@@ -314,7 +320,11 @@ export function RecordWorkspace({
                   onUpdateRecord(
                     record.id,
                     { nextDueDate: todayIso },
-                    { recordUndo: true, undoLabel: "撤销设定今日跟进" }
+                    {
+                      recordUndo: true,
+                      undoLabel: "撤销设定今日跟进",
+                      toastMessage: `已设定「${record.company}」今日跟进 (${todayIso})`,
+                    }
                   )
                 }
               >
@@ -329,7 +339,11 @@ export function RecordWorkspace({
                   onUpdateRecord(
                     record.id,
                     { nextDueDate: tomorrowIso },
-                    { recordUndo: true, undoLabel: "撤销设定明日跟进" }
+                    {
+                      recordUndo: true,
+                      undoLabel: "撤销设定明日跟进",
+                      toastMessage: `已设定「${record.company}」明日跟进 (${tomorrowIso})`,
+                    }
                   )
                 }
               >
@@ -342,7 +356,11 @@ export function RecordWorkspace({
                   onUpdateRecord(
                     record.id,
                     { nextDueDate: plus3Iso },
-                    { recordUndo: true, undoLabel: "撤销设定 +3 天跟进" }
+                    {
+                      recordUndo: true,
+                      undoLabel: "撤销设定 +3 天跟进",
+                      toastMessage: `已设定「${record.company}」+3 天跟进 (${plus3Iso})`,
+                    }
                   )
                 }
               >
@@ -356,7 +374,13 @@ export function RecordWorkspace({
                   onUpdateRecord(
                     record.id,
                     { nextDueDate: e.target.value || undefined },
-                    { recordUndo: true, undoLabel: "撤销修改跟进截止日" }
+                    {
+                      recordUndo: true,
+                      undoLabel: "撤销修改跟进截止日",
+                      toastMessage: e.target.value
+                        ? `已设定「${record.company}」跟进截止日 ${e.target.value}`
+                        : `已清除「${record.company}」跟进截止日`,
+                    }
                   )
                 }
                 aria-label="跟进截止日期"
@@ -369,7 +393,11 @@ export function RecordWorkspace({
                     onUpdateRecord(
                       record.id,
                       { nextDueDate: undefined },
-                      { recordUndo: true, undoLabel: "撤销清除跟进截止日" }
+                      {
+                        recordUndo: true,
+                        undoLabel: "撤销清除跟进截止日",
+                        toastMessage: `已清除「${record.company}」跟进截止日`,
+                      }
                     )
                   }
                 >
@@ -713,7 +741,7 @@ export function RecordWorkspace({
                   type="number"
                   min={0}
                   className="prop-input tabular-nums"
-                  style={{ width: "54px", flexShrink: 0, textAlign: "right" }}
+                  style={{ width: "48px", flexShrink: 0, textAlign: "right" }}
                   value={record.salaryMin}
                   onChange={(e) => {
                     const parsed = Number(e.target.value);
@@ -731,6 +759,16 @@ export function RecordWorkspace({
                   title="起薪下限 (K)"
                   aria-label="起薪下限"
                 />
+                <span
+                  style={{
+                    fontSize: "11px",
+                    color: "var(--text-muted)",
+                    flexShrink: 0,
+                    paddingRight: "2px",
+                  }}
+                >
+                  K起
+                </span>
               </div>
             </div>
 
@@ -781,6 +819,7 @@ export function RecordWorkspace({
                   type="text"
                   className="prop-input"
                   value={record.fundingScale}
+                  title={record.fundingScale}
                   onChange={(e) =>
                     updateWithSessionUndo(
                       "fundingScale",

@@ -143,7 +143,7 @@ export function HeaderBar({
       onRemove: () => onUpdateFilter({ search: "" }),
     });
   }
-  if (filter.stage !== "all") {
+  if (filter.stage !== "all" && !(activeSmartList && filter.stage === activeSmartList)) {
     activePills.push({
       key: "stage",
       label: `阶段: ${STAGE_MAP[filter.stage].label}`,
@@ -157,28 +157,28 @@ export function HeaderBar({
       onRemove: () => onUpdateFilter({ onlyActive: false }),
     });
   }
-  if (filter.unreadOnly) {
+  if (filter.unreadOnly && activeSmartList !== "unread_hot") {
     activePills.push({
       key: "unreadOnly",
       label: "未读急回",
       onRemove: () => onUpdateFilter({ unreadOnly: false }),
     });
   }
-  if (filter.rottingOnly) {
+  if (filter.rottingOnly && activeSmartList !== "rotting") {
     activePills.push({
       key: "rottingOnly",
       label: "停滞/到期",
       onRemove: () => onUpdateFilter({ rottingOnly: false }),
     });
   }
-  if (filter.backlogOnly) {
+  if (filter.backlogOnly && filter.stage !== "todo_apply" && activeSmartList !== "todo_apply") {
     activePills.push({
       key: "backlogOnly",
       label: "待投递",
       onRemove: () => onUpdateFilter({ backlogOnly: false, stage: "all" }),
     });
   }
-  if (filter.onlyArchive) {
+  if (filter.onlyArchive && activeSmartList !== "archive") {
     activePills.push({
       key: "onlyArchive",
       label: "已归档",

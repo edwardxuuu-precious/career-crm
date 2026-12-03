@@ -268,14 +268,14 @@ export function TableView({
                     </div>
                   </td>
 
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                       <span
                         className="stage-dot"
                         style={{ backgroundColor: stageMeta.color }}
                       />
                       <select
-                        className="table-inline-select"
+                        className="table-inline-select table-stage-select"
                         aria-label={`${record.company} 阶段`}
                         value={record.stage}
                         onChange={(e) => {
@@ -294,9 +294,9 @@ export function TableView({
                     </div>
                   </td>
 
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                     <select
-                      className="table-inline-select"
+                      className="table-inline-select table-prio-select"
                       aria-label={`${record.company} 优先级`}
                       value={record.priority}
                       style={{
