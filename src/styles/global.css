@@ -259,33 +259,6 @@ a {
   background: #d97706;
 }
 
-.company-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  white-space: nowrap;
-  flex-shrink: 0;
-  user-select: none;
-  border: 1px solid rgba(15, 23, 42, 0.06);
-}
-
-.company-avatar.sm {
-  width: 26px;
-  height: 26px;
-  font-size: 10.5px;
-}
-
-.company-avatar.hero {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  font-size: 12.5px;
-}
-
 .badge {
   display: inline-flex;
   align-items: center;
@@ -351,15 +324,11 @@ a {
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  background: var(--ink-cta);
-  color: var(--text-inverse);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.02em;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .brand-title {
@@ -1085,13 +1054,6 @@ a {
 .workspace-hero {
   display: flex;
   flex-direction: column;
-}
-
-.workspace-identity {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
 }
 
 .workspace-title-block {
@@ -2121,13 +2083,6 @@ a {
   color: var(--text-primary);
 }
 
-.table-cell-company {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
 .table-company-text {
   min-width: 0;
   display: flex;
@@ -3013,8 +2968,19 @@ a {
 .palette-item-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   min-width: 0;
+}
+
+.palette-dot-wrap,
+.palette-item-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
 }
 
 .palette-item-main {

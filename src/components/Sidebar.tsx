@@ -185,7 +185,13 @@ export function Sidebar({
         <div className="sidebar-top">
           <div className="sidebar-brand">
             <div className="brand-mark" aria-hidden="true">
-              CM
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                <rect width="24" height="24" rx="6" fill="#14161B" />
+                <rect x="5.5" y="6.6" width="8.2" height="2.2" rx="1.1" fill="#FFFFFF" />
+                <rect x="5.5" y="10.9" width="12.8" height="2.2" rx="1.1" fill="#FFFFFF" fillOpacity="0.78" />
+                <rect x="5.5" y="15.2" width="9.2" height="2.2" rx="1.1" fill="#FFFFFF" fillOpacity="0.48" />
+                <circle cx="17.2" cy="7.7" r="2.1" fill="#D97736" />
+              </svg>
             </div>
             <h1 className="brand-title">{config.appTitle}</h1>
             <span

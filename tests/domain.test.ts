@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { getCompanyAvatar } from "../src/domain/avatar.ts";
 import {
   applyBulkDelete,
   applyBulkDueDateChange,
@@ -404,7 +403,7 @@ describe("domain/filters", () => {
   });
 });
 
-describe("domain/rotting & domain/avatar & domain/smartLists", () => {
+describe("domain/rotting & domain/smartLists", () => {
   it("computes due-date and SLA rotting levels accurately across stages", () => {
     const now = new Date(2026, 3, 15, 14, 0, 0, 0);
 
@@ -566,20 +565,6 @@ describe("domain/rotting & domain/avatar & domain/smartLists", () => {
     expect(getUrgencyScore(interview, now)).toBeGreaterThan(getUrgencyScore(dueToday, now));
     expect(getUrgencyScore(dueToday, now)).toBeGreaterThan(0);
     expect(getUrgencyScore(archived, now)).toBeLessThan(0);
-  });
-
-  it("generates deterministic company monograms stripping city prefixes", () => {
-    expect(getCompanyAvatar("深圳量匠智造科技").initials).toBe("量匠");
-    expect(getCompanyAvatar("Looki").initials).toBe("LO");
-    expect(getCompanyAvatar("美亚奇科技").initials).toBe("美亚");
-    expect(getCompanyAvatar("AI Lab").initials).toBe("AI");
-    expect(getCompanyAvatar("  ").initials).toBe("?");
-
-    const first = getCompanyAvatar("星澜智行");
-    const second = getCompanyAvatar("星澜智行");
-    expect(first).toEqual(second);
-    expect(first.bg).toMatch(/^#[0-9A-F]{6}$/i);
-    expect(first.fg).toMatch(/^#[0-9A-F]{6}$/i);
   });
 
   it("provides smart-list presets for every SmartListId", () => {

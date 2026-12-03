@@ -14,7 +14,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { getCompanyAvatar } from "../domain/avatar.ts";
 import { parseTimeKey } from "../domain/filters.ts";
 import { findPrivacyWarnings } from "../domain/privacy.ts";
 import { getEffectiveNextAction, getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
@@ -188,7 +187,6 @@ export function RecordWorkspace({
     };
   }, [openRibbonMenu]);
 
-  const avatar = getCompanyAvatar(record.company);
   const stageMeta = STAGE_MAP[record.stage];
   const nextStageId = stageMeta.nextStage;
   const hot = isUnreadHot(record);
@@ -369,18 +367,9 @@ export function RecordWorkspace({
       <div className="workspace-stream">
         <div className="workspace-stream-inner">
           <header className="workspace-hero">
-            <div className="workspace-identity">
-              <div
-                className="company-avatar hero"
-                style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                aria-hidden="true"
-              >
-                {avatar.initials}
-              </div>
-              <div className="workspace-title-block">
-                <h2 className="workspace-company">{record.company}</h2>
-                <span className="workspace-role">{record.role}</span>
-              </div>
+            <div className="workspace-title-block">
+              <h2 className="workspace-company">{record.company}</h2>
+              <span className="workspace-role">{record.role}</span>
             </div>
 
             {/* Inline Property Ribbon */}

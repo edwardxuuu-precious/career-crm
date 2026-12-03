@@ -13,7 +13,6 @@ import {
   Table2,
   TimerReset,
 } from "lucide-react";
-import { getCompanyAvatar } from "../domain/avatar.ts";
 import { recordsToCsv } from "../domain/csv.ts";
 import { getUrgencyScore } from "../domain/rotting.ts";
 import { STAGE_MAP } from "../domain/stages.ts";
@@ -44,7 +43,6 @@ interface PaletteItem {
   subtitle: string;
   badge?: string;
   dotColor?: string;
-  avatar?: { initials: string; bg: string; fg: string };
   icon?: typeof Plus;
   execute: () => void;
 }
@@ -236,7 +234,6 @@ export function CommandPalette({
           subtitle: `${record.role} · ${meta.label}`,
           badge: `${record.salary} · ${record.priority}`,
           dotColor: meta.color,
-          avatar: getCompanyAvatar(record.company),
           execute: () => onJumpToRecord(record.id),
         };
       });
@@ -306,20 +303,13 @@ export function CommandPalette({
         onClick={item.execute}
       >
         <div className="palette-item-left">
-          {item.avatar ? (
-            <span
-              className="company-avatar sm"
-              style={{ backgroundColor: item.avatar.bg, color: item.avatar.fg }}
-              aria-hidden="true"
-            >
-              {item.avatar.initials}
+          {item.dotColor ? (
+            <span className="palette-dot-wrap" aria-hidden="true">
+              <span className="stage-dot" style={{ backgroundColor: item.dotColor }} />
             </span>
           ) : Icon ? (
-            <span
-              className="company-avatar sm"
-              style={{ backgroundColor: "var(--bg-subtle)", color: "var(--text-secondary)" }}
-            >
-              <Icon size={12} />
+            <span className="palette-item-icon" aria-hidden="true">
+              <Icon size={14} />
             </span>
           ) : null}
           <div className="palette-item-main">
@@ -328,9 +318,6 @@ export function CommandPalette({
           </div>
         </div>
         <div className="palette-item-right">
-          {item.dotColor ? (
-            <span className="stage-dot" style={{ backgroundColor: item.dotColor }} />
-          ) : null}
           {item.badge ? <span className="tabular-nums">{item.badge}</span> : null}
         </div>
       </button>

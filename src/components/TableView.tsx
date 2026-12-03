@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, PanelRightOpen } from "lucide-react";
-import { getCompanyAvatar } from "../domain/avatar.ts";
 import { classifyDistrict } from "../domain/filters.ts";
 import { getEffectiveNextAction, getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
 import { isPriority, isStageId, PRIORITIES, STAGE_MAP, STAGES } from "../domain/stages.ts";
@@ -219,7 +218,6 @@ export function TableView({
               const hot = isUnreadHot(record);
               const rotting = getRottingInfo(record);
               const stageMeta = STAGE_MAP[record.stage];
-              const avatar = getCompanyAvatar(record.company);
               const district = classifyDistrict(record.district, record.address);
               const safeUrl = getSafeExternalUrl(record.url);
               const isEditingSalary = salaryDraft?.id === record.id;
@@ -257,23 +255,14 @@ export function TableView({
                   </td>
 
                   <td>
-                    <div className="table-cell-company">
-                      <span
-                        className="company-avatar sm"
-                        style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                        aria-hidden="true"
-                      >
-                        {avatar.initials}
-                      </span>
-                      <div className="table-company-text">
-                        <div className="table-company-name">
-                          {hot ? <span className="signal-dot hot" title="未读" /> : null}
-                          <span>{record.company}</span>
-                        </div>
-                        <span className="table-role-sub" title={record.role}>
-                          {record.role}
-                        </span>
+                    <div className="table-company-text">
+                      <div className="table-company-name">
+                        {hot ? <span className="signal-dot hot" title="未读" /> : null}
+                        <span>{record.company}</span>
                       </div>
+                      <span className="table-role-sub" title={record.role}>
+                        {record.role}
+                      </span>
                     </div>
                   </td>
 

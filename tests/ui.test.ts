@@ -127,6 +127,7 @@ describe("v3 Calm UI component rendering", () => {
     expect(inboxClosedHtml).toContain("档案与排雷");
     expect(inboxClosedHtml).not.toContain("排雷 4 问");
     expect(inboxClosedHtml).not.toContain('type="date"');
+    expect(inboxClosedHtml).not.toContain("company-avatar");
 
     const inboxOpenHtml = renderToStaticMarkup(
       createElement(InboxView, {
@@ -175,6 +176,7 @@ describe("v3 Calm UI component rendering", () => {
     expect(tableHtml).toContain("设今日跟进");
     expect(tableHtml).toContain("最新动态与提醒");
     expect(tableHtml).not.toContain('type="date"');
+    expect(tableHtml).not.toContain("company-avatar");
 
     const kanbanHtml = renderToStaticMarkup(
       createElement(KanbanView, {
