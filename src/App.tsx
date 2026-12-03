@@ -34,7 +34,10 @@ const KEY_TO_VIEW: Record<string, ViewMode> = {
 
 export function App() {
   const store = useCareerStore();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [inboxInspectorOpen, setInboxInspectorOpen] = useState(false);
+  const [drawerInspectorOpen, setDrawerInspectorOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const urgentCount = useMemo(
@@ -107,6 +110,12 @@ export function App() {
         return;
       }
 
+      if (event.key === "[") {
+        event.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+        return;
+      }
+
       if (event.key === "/") {
         event.preventDefault();
         searchInputRef.current?.focus();
@@ -121,6 +130,19 @@ export function App() {
       }
 
       const drawerOpen = store.view !== "inbox" && store.activeRecordId !== null;
+
+      if (event.key.toLowerCase() === "i") {
+        if (store.view === "inbox") {
+          event.preventDefault();
+          setInboxInspectorOpen((prev) => !prev);
+          return;
+        }
+        if (drawerOpen) {
+          event.preventDefault();
+          setDrawerInspectorOpen((prev) => !prev);
+          return;
+        }
+      }
 
       if (
         (store.view === "inbox" || drawerOpen) &&
@@ -195,7 +217,7 @@ export function App() {
   };
 
   return (
-    <div className="crm-shell">
+    <div className={`crm-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       <Sidebar
         config={store.config}
         payload={store.payload}
@@ -204,6 +226,7 @@ export function App() {
         activeSmartList={store.activeSmartList}
         smartListCounts={store.smartListCounts}
         urgentCount={urgentCount}
+        collapsed={sidebarCollapsed}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         onSelectView={store.setView}
@@ -226,12 +249,14 @@ export function App() {
           totalCount={store.records.length}
           saving={store.saving}
           saveError={store.saveError}
+          sidebarCollapsed={sidebarCollapsed}
+          inspectorOpen={inboxInspectorOpen}
           searchInputRef={searchInputRef}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          onViewChange={store.setView}
+          onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+          onToggleInspector={() => setInboxInspectorOpen((prev) => !prev)}
           onUpdateFilter={store.updateFilter}
           onResetFilter={store.resetFilter}
-          onOpenCommandPalette={() => store.setCommandPaletteOpen(true)}
         />
 
         <main className="crm-viewport">
@@ -245,10 +270,11 @@ export function App() {
               queueRecords={store.inboxQueueRecords}
               activeRecord={store.activeRecord}
               inboxTab={store.inboxTab}
-              sortBy={store.filter.sortBy}
+              inspectorOpen={inboxInspectorOpen}
               privacyKeywords={store.config.privacyKeywords ?? []}
               onChangeTab={store.setInboxTab}
               onSelectRecord={store.setActiveRecordId}
+              onSetInspectorOpen={setInboxInspectorOpen}
               onChangeStage={store.changeStage}
               onAdvanceAndNext={store.advanceAndNext}
               onUpdateRecord={store.updateRecord}
@@ -303,6 +329,8 @@ export function App() {
           privacyKeywords={store.config.privacyKeywords ?? []}
           activeIndex={store.activeIndexInFiltered}
           totalFiltered={store.navListLength}
+          inspectorOpen={drawerInspectorOpen}
+          onSetInspectorOpen={setDrawerInspectorOpen}
           onClose={() => store.setActiveRecordId(null)}
           onNavigate={store.navigateRecord}
           onChangeStage={store.changeStage}

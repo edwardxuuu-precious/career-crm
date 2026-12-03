@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
-  BarChart3,
   Filter,
-  Inbox,
-  Kanban,
+  Info,
   Menu,
+  PanelLeft,
   Search,
-  Table2,
   X,
 } from "lucide-react";
-import { isDefaultFilter } from "../domain/filters.ts";
+import { DEFAULT_FILTER } from "../domain/filters.ts";
 import { getSmartListPreset } from "../domain/smartLists.ts";
 import { isPriority, isStageId, PRIORITIES, STAGE_MAP, STAGES } from "../domain/stages.ts";
 import type {
@@ -20,6 +18,7 @@ import type {
   SortField,
   ViewMode,
 } from "../domain/types.ts";
+import { getSmartListDisplayTitle } from "./uiHelpers.ts";
 
 interface HeaderBarProps {
   view: ViewMode;
@@ -30,30 +29,21 @@ interface HeaderBarProps {
   totalCount: number;
   saving: boolean;
   saveError: string | null;
+  sidebarCollapsed: boolean;
+  inspectorOpen: boolean;
   searchInputRef: RefObject<HTMLInputElement | null>;
   onOpenMobileSidebar: () => void;
-  onViewChange: (view: ViewMode) => void;
+  onToggleSidebar: () => void;
+  onToggleInspector: () => void;
   onUpdateFilter: (patch: Partial<FilterState>) => void;
   onResetFilter: () => void;
-  onOpenCommandPalette: () => void;
 }
 
-const VIEW_TABS: readonly {
-  id: ViewMode;
-  label: string;
-  icon: typeof Inbox;
-}[] = [
-  { id: "inbox", label: "收件箱", icon: Inbox },
-  { id: "table", label: "列表", icon: Table2 },
-  { id: "kanban", label: "看板", icon: Kanban },
-  { id: "insights", label: "分析", icon: BarChart3 },
-];
-
 const VIEW_TITLES: Record<ViewMode, string> = {
-  inbox: "今日收件箱",
-  table: "全部机会",
-  kanban: "管道看板",
-  insights: "漏斗分析",
+  inbox: "收件箱",
+  table: "机会列表",
+  kanban: "看板",
+  insights: "分析",
 };
 
 const SALARY_LABELS: Record<SalaryFilter, string> = {
@@ -97,12 +87,14 @@ export function HeaderBar({
   totalCount,
   saving,
   saveError,
+  sidebarCollapsed,
+  inspectorOpen,
   searchInputRef,
   onOpenMobileSidebar,
-  onViewChange,
+  onToggleSidebar,
+  onToggleInspector,
   onUpdateFilter,
   onResetFilter,
-  onOpenCommandPalette,
 }: HeaderBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -131,54 +123,55 @@ export function HeaderBar({
     };
   }, [popoverOpen]);
 
-  const title = activeSmartList
-    ? getSmartListPreset(activeSmartList).label
-    : VIEW_TITLES[view];
+  const activePreset = activeSmartList ? getSmartListPreset(activeSmartList) : null;
+  const title =
+    activeSmartList &&
+    view !== "kanban" &&
+    view !== "insights" &&
+    activePreset?.view === view
+      ? getSmartListDisplayTitle(activeSmartList)
+      : VIEW_TITLES[view];
+
+  const baseFilter =
+    activePreset && activePreset.view === view ? activePreset.filter : DEFAULT_FILTER;
 
   const activePills: FilterPill[] = [];
-  if (filter.search.trim()) {
-    activePills.push({
-      key: "search",
-      label: `搜索: ${filter.search.trim()}`,
-      onRemove: () => onUpdateFilter({ search: "" }),
-    });
-  }
-  if (filter.stage !== "all" && !(activeSmartList && filter.stage === activeSmartList)) {
+  if (filter.stage !== baseFilter.stage && filter.stage !== "all") {
     activePills.push({
       key: "stage",
-      label: `阶段: ${STAGE_MAP[filter.stage].label}`,
+      label: STAGE_MAP[filter.stage].label,
       onRemove: () => onUpdateFilter({ stage: "all" }),
     });
   }
-  if (filter.onlyActive && activeSmartList !== "inbox_priority") {
+  if (filter.onlyActive && !baseFilter.onlyActive) {
     activePills.push({
       key: "onlyActive",
       label: "仅活跃",
       onRemove: () => onUpdateFilter({ onlyActive: false }),
     });
   }
-  if (filter.unreadOnly && activeSmartList !== "unread_hot") {
+  if (filter.unreadOnly && !baseFilter.unreadOnly) {
     activePills.push({
       key: "unreadOnly",
-      label: "未读急回",
+      label: "未读",
       onRemove: () => onUpdateFilter({ unreadOnly: false }),
     });
   }
-  if (filter.rottingOnly && activeSmartList !== "rotting") {
+  if (filter.rottingOnly && !baseFilter.rottingOnly) {
     activePills.push({
       key: "rottingOnly",
-      label: "停滞/到期",
+      label: "待跟进",
       onRemove: () => onUpdateFilter({ rottingOnly: false }),
     });
   }
-  if (filter.backlogOnly && filter.stage !== "todo_apply" && activeSmartList !== "todo_apply") {
+  if (filter.backlogOnly && !baseFilter.backlogOnly && filter.stage !== "todo_apply") {
     activePills.push({
       key: "backlogOnly",
       label: "待投递",
       onRemove: () => onUpdateFilter({ backlogOnly: false, stage: "all" }),
     });
   }
-  if (filter.onlyArchive && activeSmartList !== "archive") {
+  if (filter.onlyArchive && !baseFilter.onlyArchive) {
     activePills.push({
       key: "onlyArchive",
       label: "已归档",
@@ -195,14 +188,14 @@ export function HeaderBar({
   if (filter.batch !== "all") {
     activePills.push({
       key: "batch",
-      label: `批次: ${filter.batch}`,
+      label: filter.batch,
       onRemove: () => onUpdateFilter({ batch: "all" }),
     });
   }
   if (filter.district !== "all") {
     activePills.push({
       key: "district",
-      label: `区域: ${filter.district}`,
+      label: filter.district,
       onRemove: () => onUpdateFilter({ district: "all" }),
     });
   }
@@ -213,7 +206,7 @@ export function HeaderBar({
       onRemove: () => onUpdateFilter({ priority: "all" }),
     });
   }
-  if (filter.salary !== "all") {
+  if (filter.salary !== baseFilter.salary && filter.salary !== "all") {
     activePills.push({
       key: "salary",
       label: SALARY_LABELS[filter.salary],
@@ -221,25 +214,39 @@ export function HeaderBar({
     });
   }
 
-  const hasCustomFilter = !isDefaultFilter(filter);
+  const sortDiffers =
+    filter.sortBy !== baseFilter.sortBy || filter.sortDir !== baseFilter.sortDir;
+  const activeFilterCount = activePills.length + (sortDiffers ? 1 : 0);
+  const hasAnyOverride = activeFilterCount > 0 || filter.search.trim().length > 0;
 
   return (
     <header className="crm-topbar">
       <div className="topbar-left">
         <button
           type="button"
-          className="icon-btn mobile-menu-btn"
+          className="icon-btn ghost mobile-menu-btn"
           onClick={onOpenMobileSidebar}
           aria-label="打开导航菜单"
         >
           <Menu size={15} />
         </button>
 
+        <button
+          type="button"
+          className="icon-btn ghost desktop-sidebar-toggle"
+          onClick={onToggleSidebar}
+          title={sidebarCollapsed ? "展开侧边栏 ([)" : "收起侧边栏 ([)"}
+          aria-label={sidebarCollapsed ? "展开侧边栏" : "收起侧边栏"}
+          aria-pressed={!sidebarCollapsed}
+        >
+          <PanelLeft size={15} />
+        </button>
+
         <h2 className="topbar-title">{title}</h2>
 
         <span className="topbar-count tabular-nums">
           {filteredCount === totalCount
-            ? `${totalCount} 家`
+            ? totalCount
             : `${filteredCount} / ${totalCount}`}
         </span>
 
@@ -270,26 +277,6 @@ export function HeaderBar({
       </div>
 
       <div className="topbar-right">
-        <div className="segmented" role="tablist" aria-label="视图切换">
-          {VIEW_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = view === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`seg-btn ${active ? "active" : ""}`}
-                onClick={() => onViewChange(tab.id)}
-              >
-                <Icon size={13} />
-                <span className="seg-label">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
         <div className="topbar-search-wrap">
           <Search size={13} className="topbar-search-icon" aria-hidden="true" />
           <input
@@ -298,7 +285,7 @@ export function HeaderBar({
             className="topbar-search-input"
             value={filter.search}
             onChange={(e) => onUpdateFilter({ search: e.target.value })}
-            placeholder="过滤当前列表…"
+            placeholder="过滤..."
             aria-label="快速过滤"
           />
           {filter.search ? (
@@ -316,16 +303,20 @@ export function HeaderBar({
         <div className="filter-popover-wrap" ref={popoverRef}>
           <button
             type="button"
-            className={`btn btn-sm ${
-              popoverOpen || activePills.length > 0 ? "btn-active" : ""
-            }`}
+            className={`btn btn-sm btn-ghost ${popoverOpen ? "is-open" : ""}`}
             onClick={() => setPopoverOpen((prev) => !prev)}
             aria-expanded={popoverOpen}
           >
-            <Filter size={13} />
+            {activeFilterCount > 0 ? (
+              <span className="filter-dot" aria-hidden="true" />
+            ) : (
+              <Filter size={13} />
+            )}
             <span>筛选</span>
-            {activePills.length > 0 ? (
-              <span className="tabular-nums">({activePills.length})</span>
+            {activeFilterCount > 0 ? (
+              <span className="tabular-nums" style={{ color: "var(--accent-hover)" }}>
+                {activeFilterCount}
+              </span>
             ) : null}
           </button>
 
@@ -333,7 +324,7 @@ export function HeaderBar({
             <div className="filter-popover" role="dialog" aria-label="高级筛选与排序">
               <div className="popover-head">
                 <span>筛选与排序</span>
-                {hasCustomFilter ? (
+                {hasAnyOverride ? (
                   <button
                     type="button"
                     className="btn btn-xs btn-ghost"
@@ -511,7 +502,7 @@ export function HeaderBar({
                     onUpdateFilter({ rottingOnly: !filter.rottingOnly })
                   }
                 >
-                  停滞/到期
+                  待跟进/到期
                 </button>
                 <button
                   type="button"
@@ -538,14 +529,18 @@ export function HeaderBar({
           ) : null}
         </div>
 
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onOpenCommandPalette}
-          title="打开命令面板 (⌘K)"
-        >
-          <kbd className="kbd-hint">⌘K</kbd>
-        </button>
+        {view === "inbox" ? (
+          <button
+            type="button"
+            className={`btn btn-sm btn-ghost ${inspectorOpen ? "is-open" : ""}`}
+            onClick={onToggleInspector}
+            aria-pressed={inspectorOpen}
+            title="打开/关闭档案属性面板 (I)"
+          >
+            <span>档案</span>
+            <Info size={13} />
+          </button>
+        ) : null}
       </div>
     </header>
   );

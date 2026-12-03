@@ -267,15 +267,36 @@ export function useCareerStore() {
     });
   }, [payload.records]);
 
-  const setView = useCallback((nextView: ViewMode) => {
-    setViewState((prev) => {
-      if (prev !== nextView && nextView !== "inbox") {
-        activeRecordIdRef.current = null;
-        setActiveRecordId(null);
+  const setView = useCallback(
+    (nextView: ViewMode) => {
+      setViewState((prev) => {
+        if (prev !== nextView && nextView !== "inbox") {
+          activeRecordIdRef.current = null;
+          setActiveRecordId(null);
+        }
+        return nextView;
+      });
+      if (nextView === "kanban" || nextView === "insights") {
+        setActiveSmartList(null);
       }
-      return nextView;
-    });
-  }, []);
+      if (nextView === "kanban" && kanbanScope === "active5") {
+        setFilter((prev) => {
+          const nonActiveStage =
+            prev.stage !== "all" && STAGE_MAP[prev.stage].group !== "active";
+          if (!prev.backlogOnly && !prev.onlyArchive && !nonActiveStage) {
+            return prev;
+          }
+          return {
+            ...prev,
+            backlogOnly: false,
+            onlyArchive: false,
+            stage: nonActiveStage ? "all" : prev.stage,
+          };
+        });
+      }
+    },
+    [kanbanScope]
+  );
 
   const applySmartList = useCallback((listId: SmartListId) => {
     const preset = getSmartListPreset(listId);

@@ -13,7 +13,12 @@ import type {
 } from "../domain/types.ts";
 import type { UpdateJobOptions } from "../state/useCareerStore.ts";
 import { BulkActionBar } from "./BulkActionBar.tsx";
-import { copyTextToClipboard, getSafeExternalUrl } from "./uiHelpers.ts";
+import {
+  copyTextToClipboard,
+  formatCompactRottingLabel,
+  formatCompactTime,
+  getSafeExternalUrl,
+} from "./uiHelpers.ts";
 
 interface TableViewProps {
   records: JobRecord[];
@@ -146,22 +151,20 @@ export function TableView({
 
   return (
     <>
-      <section className="table-view-wrap" aria-label="全部机会电子表格">
+      <section className="table-view-wrap" aria-label="机会列表">
         <table className="data-table">
           <colgroup>
-            <col style={{ width: "36px" }} />
-            <col style={{ width: "228px" }} />
-            <col style={{ width: "128px" }} />
-            <col style={{ width: "68px" }} />
-            <col style={{ width: "112px" }} />
-            <col style={{ width: "66px" }} />
-            <col style={{ width: "184px" }} />
+            <col style={{ width: "40px" }} />
+            <col style={{ width: "30%" }} />
+            <col style={{ width: "126px" }} />
+            <col style={{ width: "130px" }} />
+            <col style={{ width: "76px" }} />
             <col />
-            <col style={{ width: "96px" }} />
+            <col style={{ width: "88px" }} />
           </colgroup>
           <thead>
             <tr>
-              <th style={{ width: "36px", textAlign: "center" }}>
+              <th style={{ width: "40px", textAlign: "center" }}>
                 <input
                   ref={selectAllRef}
                   type="checkbox"
@@ -178,21 +181,11 @@ export function TableView({
                   className={`th-sort-btn ${filter.sortBy === "company" ? "active" : ""}`}
                   onClick={() => handleSortClick("company")}
                 >
-                  <span>公司 / 岗位</span>
+                  <span>公司与岗位</span>
                   {renderSortArrow("company")}
                 </button>
               </th>
               <th>阶段</th>
-              <th>
-                <button
-                  type="button"
-                  className={`th-sort-btn ${filter.sortBy === "priority" ? "active" : ""}`}
-                  onClick={() => handleSortClick("priority")}
-                >
-                  <span>优先级</span>
-                  {renderSortArrow("priority")}
-                </button>
-              </th>
               <th>
                 <button
                   type="button"
@@ -207,24 +200,16 @@ export function TableView({
               <th>
                 <button
                   type="button"
-                  className={`th-sort-btn ${filter.sortBy === "urgency" ? "active" : ""}`}
+                  className={`th-sort-btn ${
+                    filter.sortBy === "urgency" || filter.sortBy === "time" ? "active" : ""
+                  }`}
                   onClick={() => handleSortClick("urgency")}
                 >
-                  <span>下一步 / 截止日</span>
-                  {renderSortArrow("urgency")}
+                  <span>最新动态与提醒</span>
+                  {renderSortArrow(filter.sortBy === "time" ? "time" : "urgency")}
                 </button>
               </th>
-              <th>
-                <button
-                  type="button"
-                  className={`th-sort-btn ${filter.sortBy === "time" ? "active" : ""}`}
-                  onClick={() => handleSortClick("time")}
-                >
-                  <span>最新进展</span>
-                  {renderSortArrow("time")}
-                </button>
-              </th>
-              <th style={{ width: "108px" }}>操作</th>
+              <th style={{ width: "88px", textAlign: "right" }}>操作</th>
             </tr>
           </thead>
 
@@ -237,8 +222,21 @@ export function TableView({
               const avatar = getCompanyAvatar(record.company);
               const district = classifyDistrict(record.district, record.address);
               const safeUrl = getSafeExternalUrl(record.url);
-              const nextActionText = getEffectiveNextAction(record);
               const isEditingSalary = salaryDraft?.id === record.id;
+
+              const statusText =
+                record.lastStatus.trim() || getEffectiveNextAction(record);
+              const reminderText =
+                rotting.level !== "none"
+                  ? formatCompactRottingLabel(rotting)
+                  : record.nextDueDate
+                    ? record.nextDueDate.slice(5)
+                    : formatCompactTime(record.lastTime);
+              const reminderClass = rotting.isOverdue
+                ? "overdue"
+                : rotting.level !== "none"
+                  ? "rotting"
+                  : "";
 
               return (
                 <tr
@@ -261,7 +259,7 @@ export function TableView({
                   <td>
                     <div className="table-cell-company">
                       <span
-                        className="company-avatar md"
+                        className="company-avatar sm"
                         style={{ backgroundColor: avatar.bg, color: avatar.fg }}
                         aria-hidden="true"
                       >
@@ -269,7 +267,7 @@ export function TableView({
                       </span>
                       <div className="table-company-text">
                         <div className="table-company-name">
-                          {hot ? <span className="pulse-dot" title="未读急回" /> : null}
+                          {hot ? <span className="signal-dot hot" title="未读" /> : null}
                           <span>{record.company}</span>
                         </div>
                         <span className="table-role-sub" title={record.role}>
@@ -280,13 +278,13 @@ export function TableView({
                   </td>
 
                   <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <div className="table-stage-pill">
                       <span
                         className="stage-dot"
                         style={{ backgroundColor: stageMeta.color }}
                       />
                       <select
-                        className="table-inline-select table-stage-select"
+                        className="table-stage-select"
                         aria-label={`${record.company} 阶段`}
                         value={record.stage}
                         onChange={(e) => {
@@ -305,39 +303,6 @@ export function TableView({
                     </div>
                   </td>
 
-                  <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
-                    <select
-                      className="table-inline-select table-prio-select"
-                      aria-label={`${record.company} 优先级`}
-                      value={record.priority}
-                      style={{
-                        color:
-                          record.priority === "P0"
-                            ? "var(--p0-color)"
-                            : record.priority === "P1"
-                              ? "var(--p1-color)"
-                              : "var(--text-secondary)",
-                        fontWeight: record.priority === "P0" ? 600 : 500,
-                      }}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (isPriority(val) && val !== record.priority) {
-                          onUpdateRecord(
-                            record.id,
-                            { priority: val },
-                            { recordUndo: true, undoLabel: `撤销修改 ${record.company} 优先级` }
-                          );
-                        }
-                      }}
-                    >
-                      {PRIORITIES.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-
                   <td onClick={(e) => e.stopPropagation()}>
                     {isEditingSalary && salaryDraft ? (
                       <div
@@ -351,7 +316,7 @@ export function TableView({
                         <input
                           type="text"
                           autoFocus
-                          style={{ width: "84px" }}
+                          style={{ width: "76px" }}
                           value={salaryDraft.salary}
                           onChange={(e) =>
                             setSalaryDraft({ ...salaryDraft, salary: e.target.value })
@@ -365,7 +330,7 @@ export function TableView({
                         <input
                           type="number"
                           min={0}
-                          style={{ width: "44px" }}
+                          style={{ width: "40px" }}
                           value={salaryDraft.salaryMin}
                           onChange={(e) =>
                             setSalaryDraft({ ...salaryDraft, salaryMin: e.target.value })
@@ -378,26 +343,60 @@ export function TableView({
                         />
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        className="table-salary-btn tabular-nums"
-                        style={{
-                          color:
-                            record.salaryMin >= 30
-                              ? "var(--accent-hover)"
-                              : "var(--text-primary)",
-                        }}
-                        onClick={() =>
-                          setSalaryDraft({
-                            id: record.id,
-                            salary: record.salary,
-                            salaryMin: String(record.salaryMin),
-                          })
-                        }
-                        title="点击行内编辑薪资"
-                      >
-                        {record.salary}
-                      </button>
+                      <div className="table-salary-cell">
+                        <button
+                          type="button"
+                          className="table-salary-btn tabular-nums"
+                          style={{
+                            color:
+                              record.salaryMin >= 30
+                                ? "var(--text-primary)"
+                                : "var(--text-secondary)",
+                          }}
+                          onClick={() =>
+                            setSalaryDraft({
+                              id: record.id,
+                              salary: record.salary,
+                              salaryMin: String(record.salaryMin),
+                            })
+                          }
+                          title="点击行内编辑薪资"
+                        >
+                          {record.salary}
+                        </button>
+                        <select
+                          className={`table-prio-select ${
+                            record.priority === "P0" ? "" : "muted"
+                          }`}
+                          aria-label={`${record.company} 优先级`}
+                          value={record.priority}
+                          style={{
+                            color:
+                              record.priority === "P0"
+                                ? "var(--p0-color)"
+                                : "var(--text-muted)",
+                          }}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (isPriority(val) && val !== record.priority) {
+                              onUpdateRecord(
+                                record.id,
+                                { priority: val },
+                                {
+                                  recordUndo: true,
+                                  undoLabel: `撤销修改 ${record.company} 优先级`,
+                                }
+                              );
+                            }
+                          }}
+                        >
+                          {PRIORITIES.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     )}
                   </td>
 
@@ -406,56 +405,24 @@ export function TableView({
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
-                      color: "var(--text-secondary)",
+                      color: "var(--text-muted)",
+                      fontSize: "12.5px",
                     }}
                     title={district}
                   >
                     {district}
                   </td>
 
-                  <td onClick={(e) => e.stopPropagation()}>
-                    <div className="table-next-cell">
-                      <span className="table-next-text" title={nextActionText}>
-                        {nextActionText}
-                      </span>
-                      <div className="table-due-meta">
-                        <input
-                          type="date"
-                          className="due-date-input tabular-nums"
-                          style={{ height: "20px", fontSize: "11px" }}
-                          value={record.nextDueDate ?? ""}
-                          onChange={(e) =>
-                            onUpdateRecord(
-                              record.id,
-                              { nextDueDate: e.target.value || undefined },
-                              { recordUndo: true, undoLabel: "撤销修改跟进截止日" }
-                            )
-                          }
-                          aria-label={`${record.company} 跟进截止日`}
-                        />
-                        {rotting.level !== "none" ? (
-                          <span className={`rotting-tag ${rotting.level} tabular-nums`}>
-                            {rotting.label}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                  </td>
-
                   <td>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                    <div className="table-status-cell">
                       <span
-                        className="table-preview"
-                        style={{ color: hot ? "var(--hot)" : "var(--text-secondary)" }}
-                        title={record.lastStatus}
+                        className={`table-preview ${hot ? "hot" : ""}`}
+                        title={statusText}
                       >
-                        {record.lastStatus || "—"}
+                        {statusText}
                       </span>
-                      <span
-                        className="tabular-nums"
-                        style={{ fontSize: "11px", color: "var(--text-muted)" }}
-                      >
-                        {record.lastTime || "—"}
+                      <span className={`table-time-meta tabular-nums ${reminderClass}`}>
+                        {reminderText}
                       </span>
                     </div>
                   </td>
@@ -467,32 +434,35 @@ export function TableView({
                           href={safeUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="icon-btn"
+                          className="icon-btn ghost"
+                          style={{ width: "26px", height: "26px" }}
                           title="打开 JD"
                           aria-label={`打开 ${record.company} JD`}
                         >
-                          <ExternalLink size={12} />
+                          <ExternalLink size={13} />
                         </a>
                       ) : null}
                       {record.script.trim() ? (
                         <button
                           type="button"
-                          className="icon-btn"
+                          className="icon-btn ghost"
+                          style={{ width: "26px", height: "26px" }}
                           onClick={() => void handleCopy(record)}
                           title="复制沟通话术"
                           aria-label={`复制 ${record.company} 话术`}
                         >
-                          {copiedId === record.id ? <Check size={12} /> : <Copy size={12} />}
+                          {copiedId === record.id ? <Check size={13} /> : <Copy size={13} />}
                         </button>
                       ) : null}
                       <button
                         type="button"
-                        className="icon-btn"
+                        className="icon-btn ghost"
+                        style={{ width: "26px", height: "26px" }}
                         onClick={() => onOpenDetail(record.id)}
                         title="打开详情"
                         aria-label={`打开 ${record.company} 详情`}
                       >
-                        <PanelRightOpen size={12} />
+                        <PanelRightOpen size={13} />
                       </button>
                     </div>
                   </td>

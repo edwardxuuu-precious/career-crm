@@ -1,24 +1,19 @@
 import { useEffect, useRef } from "react";
-import { getCompanyAvatar } from "../domain/avatar.ts";
-import { getEffectiveNextAction, getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
-import { STAGE_MAP } from "../domain/stages.ts";
-import type {
-  DueDiligenceChecks,
-  JobRecord,
-  SortField,
-  StageId,
-} from "../domain/types.ts";
+import { getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
+import type { DueDiligenceChecks, JobRecord, StageId } from "../domain/types.ts";
 import type { InboxTab, UpdateJobOptions } from "../state/useCareerStore.ts";
 import { RecordWorkspace } from "./RecordWorkspace.tsx";
+import { formatCompactRottingLabel, formatCompactTime } from "./uiHelpers.ts";
 
 interface InboxViewProps {
   queueRecords: JobRecord[];
   activeRecord: JobRecord | null;
   inboxTab: InboxTab;
-  sortBy: SortField;
+  inspectorOpen: boolean;
   privacyKeywords: readonly string[];
   onChangeTab: (tab: InboxTab) => void;
   onSelectRecord: (id: string) => void;
+  onSetInspectorOpen: (open: boolean) => void;
   onChangeStage: (id: string, nextStage: StageId) => void;
   onAdvanceAndNext: (id: string) => void;
   onUpdateRecord: (
@@ -34,22 +29,15 @@ interface InboxViewProps {
   onResetToAll: () => void;
 }
 
-const SORT_LABELS: Record<SortField, string> = {
-  urgency: "按紧急度排序",
-  priority: "按优先级排序",
-  time: "按最近动态排序",
-  salary: "按起薪排序",
-  company: "按公司名排序",
-};
-
 export function InboxView({
   queueRecords,
   activeRecord,
   inboxTab,
-  sortBy,
+  inspectorOpen,
   privacyKeywords,
   onChangeTab,
   onSelectRecord,
+  onSetInspectorOpen,
   onChangeStage,
   onAdvanceAndNext,
   onUpdateRecord,
@@ -67,15 +55,8 @@ export function InboxView({
     rowRefs.current[activeRecord.id]?.scrollIntoView({ block: "nearest" });
   }, [activeRecord?.id]);
 
-  const sortHint =
-    inboxTab === "urgent"
-      ? "按紧急度排序"
-      : inboxTab === "backlog"
-        ? "按优先级排序"
-        : SORT_LABELS[sortBy];
-
   return (
-    <section className="inbox-layout" aria-label="今日收件箱作战台">
+    <section className="inbox-layout" aria-label="收件箱工作台">
       <div className="inbox-queue-pane">
         <div className="inbox-queue-head">
           <div className="inbox-tabs" role="tablist" aria-label="收件箱队列切换">
@@ -86,7 +67,7 @@ export function InboxView({
               className={`inbox-tab-btn ${inboxTab === "urgent" ? "active" : ""}`}
               onClick={() => onChangeTab("urgent")}
             >
-              优先待办
+              优先
             </button>
             <button
               type="button"
@@ -95,7 +76,7 @@ export function InboxView({
               className={`inbox-tab-btn ${inboxTab === "filtered" ? "active" : ""}`}
               onClick={() => onChangeTab("filtered")}
             >
-              当前筛选
+              全部
             </button>
             <button
               type="button"
@@ -107,18 +88,14 @@ export function InboxView({
               待投递
             </button>
           </div>
-
-          <div className="inbox-queue-meta">
-            <span>{sortHint}</span>
-            <span className="tabular-nums">{queueRecords.length} 条 · J/K 切换</span>
-          </div>
+          <span className="inbox-queue-count tabular-nums">{queueRecords.length}</span>
         </div>
 
         <div className="inbox-queue-list" role="listbox" aria-label="机会队列">
           {queueRecords.length === 0 ? (
             <div className="empty-state">
               <h3>当前队列暂无匹配机会</h3>
-              <p>可切换顶部队列标签，或重置为全部机会列表。</p>
+              <p>可切换队列标签，或重置为全部机会列表。</p>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -132,12 +109,18 @@ export function InboxView({
               const selected = activeRecord?.id === record.id;
               const hot = isUnreadHot(record);
               const rotting = getRottingInfo(record);
-              const avatar = getCompanyAvatar(record.company);
-              const stageMeta = STAGE_MAP[record.stage];
-              const subLine =
-                record.nextAction?.trim() ||
-                record.lastStatus ||
-                getEffectiveNextAction(record);
+
+              const signalText = hot
+                ? "未读"
+                : rotting.level !== "none"
+                  ? formatCompactRottingLabel(rotting)
+                  : formatCompactTime(record.lastTime);
+
+              const signalClass = hot
+                ? "hot"
+                : rotting.level !== "none"
+                  ? "rotting"
+                  : "";
 
               return (
                 <button
@@ -148,67 +131,26 @@ export function InboxView({
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  className={`inbox-row ${selected ? "selected" : ""} ${
-                    hot ? "is-hot" : rotting.level !== "none" ? "is-rotting" : ""
-                  }`}
+                  className={`inbox-row ${selected ? "selected" : ""}`}
                   onClick={() => onSelectRecord(record.id)}
                 >
-                  <div className="inbox-row-top">
+                  <div className="inbox-row-line1">
                     <div className="inbox-row-company-wrap">
-                      <span
-                        className="company-avatar sm"
-                        style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                        aria-hidden="true"
-                      >
-                        {avatar.initials}
-                      </span>
-                      {hot ? <span className="pulse-dot" title="未读急回" /> : null}
+                      {hot ? (
+                        <span className="signal-dot hot" aria-label="未读" />
+                      ) : rotting.level !== "none" ? (
+                        <span className="signal-dot rotting" aria-label="待跟进" />
+                      ) : null}
                       <span className="inbox-row-company">{record.company}</span>
                     </div>
-                    <span
-                      className={`inbox-row-salary tabular-nums ${
-                        record.salaryMin >= 30 ? "high" : ""
-                      }`}
-                    >
-                      {record.salary}
+                    <span className={`inbox-row-signal tabular-nums ${signalClass}`}>
+                      {signalText}
                     </span>
                   </div>
 
-                  <div className="inbox-row-mid">
+                  <div className="inbox-row-line2">
                     <span className="inbox-row-role">{record.role}</span>
-                    <span className="inbox-row-stage">
-                      <span
-                        className="stage-dot"
-                        style={{ backgroundColor: stageMeta.color }}
-                      />
-                      <span>{stageMeta.label}</span>
-                      <span
-                        style={{
-                          color:
-                            record.priority === "P0"
-                              ? "var(--p0-color)"
-                              : "var(--text-muted)",
-                          fontWeight: record.priority === "P0" ? 600 : 400,
-                        }}
-                      >
-                        · {record.priority}
-                      </span>
-                    </span>
-                  </div>
-
-                  <div className="inbox-row-bot">
-                    <span className={`inbox-row-status ${hot ? "hot" : ""}`}>
-                      {subLine}
-                    </span>
-                    {rotting.level !== "none" ? (
-                      <span className={`rotting-tag ${rotting.level} tabular-nums`}>
-                        {rotting.label}
-                      </span>
-                    ) : (
-                      <span className="inbox-row-time tabular-nums">
-                        {record.lastTime}
-                      </span>
-                    )}
+                    <span className="inbox-row-salary tabular-nums">{record.salary}</span>
                   </div>
                 </button>
               );
@@ -222,6 +164,8 @@ export function InboxView({
           <RecordWorkspace
             record={activeRecord}
             privacyKeywords={privacyKeywords}
+            inspectorOpen={inspectorOpen}
+            onSetInspectorOpen={onSetInspectorOpen}
             onChangeStage={onChangeStage}
             onAdvanceAndNext={onAdvanceAndNext}
             onUpdateRecord={onUpdateRecord}
@@ -234,7 +178,7 @@ export function InboxView({
         ) : (
           <div className="empty-state">
             <h3>从左侧选择一家企业开始推进</h3>
-            <p>支持 J / K 快捷键上下切换，E 推进阶段，C 复制话术。</p>
+            <p>支持 J / K 切换机会，E 推进阶段，C 复制话术，I 打开档案面板。</p>
           </div>
         )}
       </div>

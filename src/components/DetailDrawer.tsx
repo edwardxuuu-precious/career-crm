@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info, X } from "lucide-react";
 import type { DueDiligenceChecks, JobRecord, StageId } from "../domain/types.ts";
 import type { UpdateJobOptions } from "../state/useCareerStore.ts";
 import { RecordWorkspace } from "./RecordWorkspace.tsx";
@@ -8,6 +8,8 @@ interface DetailDrawerProps {
   privacyKeywords: readonly string[];
   activeIndex: number;
   totalFiltered: number;
+  inspectorOpen: boolean;
+  onSetInspectorOpen: (open: boolean) => void;
   onClose: () => void;
   onNavigate: (direction: "prev" | "next") => void;
   onChangeStage: (id: string, nextStage: StageId) => void;
@@ -28,6 +30,8 @@ export function DetailDrawer({
   privacyKeywords,
   activeIndex,
   totalFiltered,
+  inspectorOpen,
+  onSetInspectorOpen,
   onClose,
   onNavigate,
   onChangeStage,
@@ -55,17 +59,17 @@ export function DetailDrawer({
           <div className="drawer-nav">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn ghost"
               onClick={() => onNavigate("prev")}
               disabled={totalFiltered === 0 || activeIndex === 0}
               title="上一条 (← / K)"
               aria-label="上一条"
             >
-              <ChevronLeft size={14} />
+              <ChevronLeft size={15} />
             </button>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn ghost"
               onClick={() => onNavigate("next")}
               disabled={
                 totalFiltered === 0 ||
@@ -74,7 +78,7 @@ export function DetailDrawer({
               title="下一条 (→ / J)"
               aria-label="下一条"
             >
-              <ChevronRight size={14} />
+              <ChevronRight size={15} />
             </button>
             <span className="drawer-index tabular-nums">
               {activeIndex >= 0
@@ -83,20 +87,35 @@ export function DetailDrawer({
             </span>
           </div>
 
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="关闭详情"
-            title="关闭 (Esc)"
-          >
-            <X size={14} />
-          </button>
+          <div className="drawer-actions">
+            <button
+              type="button"
+              className={`btn btn-sm btn-ghost ${inspectorOpen ? "is-open" : ""}`}
+              onClick={() => onSetInspectorOpen(!inspectorOpen)}
+              aria-pressed={inspectorOpen}
+              title="打开/关闭档案属性面板 (I)"
+            >
+              <span>档案</span>
+              <Info size={13} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn ghost"
+              onClick={onClose}
+              aria-label="关闭详情"
+              title="关闭 (Esc)"
+            >
+              <X size={15} />
+            </button>
+          </div>
         </header>
 
         <RecordWorkspace
           record={record}
           privacyKeywords={privacyKeywords}
+          inspectorOpen={inspectorOpen}
+          onSetInspectorOpen={onSetInspectorOpen}
           onChangeStage={onChangeStage}
           onUpdateRecord={onUpdateRecord}
           onDeleteRecord={onDeleteRecord}

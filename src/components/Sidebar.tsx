@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import {
+  Archive,
   BarChart3,
   BookOpen,
   ChevronUp,
+  Clock,
+  Command,
   Database,
   FileJson,
   FileSpreadsheet,
   Inbox,
   Kanban,
+  Mail,
   Plus,
   RotateCcw,
-  Search,
+  Send,
   Table2,
+  TrendingUp,
   Upload,
 } from "lucide-react";
 import { recordsToCsv } from "../domain/csv.ts";
-import { SMART_LISTS } from "../domain/smartLists.ts";
 import type {
   DataFilePayload,
   SmartListId,
@@ -34,6 +38,7 @@ interface SidebarProps {
   activeSmartList: SmartListId | null;
   smartListCounts: Record<SmartListId, number>;
   urgentCount: number;
+  collapsed: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onSelectView: (view: ViewMode) => void;
@@ -52,15 +57,18 @@ const STORAGE_LABELS: Record<StorageMode, string> = {
   browser: "浏览器离线缓存",
 };
 
-const SIDEBAR_SMART_LIST_IDS: readonly SmartListId[] = [
-  "unread_hot",
-  "rotting",
-  "interviewing",
-  "action_now",
-  "p0_resume",
-  "todo_apply",
-  "salary_30plus",
-  "archive",
+interface SmartViewRow {
+  id: SmartListId;
+  label: string;
+  icon: typeof Clock;
+}
+
+const SMART_VIEW_ROWS: readonly SmartViewRow[] = [
+  { id: "unread_hot", label: "未读", icon: Mail },
+  { id: "rotting", label: "待跟进", icon: Clock },
+  { id: "todo_apply", label: "待投递", icon: Send },
+  { id: "salary_30plus", label: "高薪 ≥30K", icon: TrendingUp },
+  { id: "archive", label: "已归档", icon: Archive },
 ];
 
 export function Sidebar({
@@ -71,6 +79,7 @@ export function Sidebar({
   activeSmartList,
   smartListCounts,
   urgentCount,
+  collapsed,
   mobileOpen,
   onCloseMobile,
   onSelectView,
@@ -158,10 +167,6 @@ export function Sidebar({
     }
   };
 
-  const smartListItems = SIDEBAR_SMART_LIST_IDS.map((id) =>
-    SMART_LISTS.find((preset) => preset.id === id)
-  ).filter((item): item is NonNullable<typeof item> => item !== undefined);
-
   return (
     <>
       {mobileOpen ? (
@@ -175,15 +180,14 @@ export function Sidebar({
       <aside
         className={`crm-sidebar ${mobileOpen ? "mobile-open" : ""}`}
         aria-label="主导航栏"
+        aria-hidden={collapsed && !mobileOpen ? true : undefined}
       >
         <div className="sidebar-top">
-          <div className="sidebar-brand-row">
-            <div className="sidebar-brand">
-              <div className="brand-mark" aria-hidden="true">
-                CM
-              </div>
-              <h1 className="brand-title">{config.appTitle}</h1>
+          <div className="sidebar-brand">
+            <div className="brand-mark" aria-hidden="true">
+              CM
             </div>
+            <h1 className="brand-title">{config.appTitle}</h1>
             <span
               className={`storage-dot ${storageMode}`}
               title={STORAGE_LABELS[storageMode]}
@@ -191,38 +195,36 @@ export function Sidebar({
             />
           </div>
 
-          <button
-            type="button"
-            className="sidebar-cmd-btn"
-            onClick={() => {
-              onOpenCommandPalette();
-              onCloseMobile();
-            }}
-          >
-            <span className="sidebar-cmd-left">
-              <Search size={13} />
-              <span>快速跳转…</span>
-            </span>
-            <kbd className="kbd-hint">⌘K</kbd>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-ink sidebar-new-btn"
-            onClick={() => {
-              onOpenNewModal();
-              onCloseMobile();
-            }}
-          >
-            <Plus size={14} />
-            <span>新增机会</span>
-          </button>
+          <div className="sidebar-top-actions">
+            <button
+              type="button"
+              className="sidebar-ghost-icon"
+              onClick={() => {
+                onOpenNewModal();
+                onCloseMobile();
+              }}
+              title="新增机会"
+              aria-label="新增机会"
+            >
+              <Plus size={15} />
+            </button>
+            <button
+              type="button"
+              className="sidebar-ghost-icon"
+              onClick={() => {
+                onOpenCommandPalette();
+                onCloseMobile();
+              }}
+              title="命令面板 (⌘K)"
+              aria-label="快速搜索 (⌘K)"
+            >
+              <Command size={14} />
+            </button>
+          </div>
         </div>
 
         <div className="sidebar-scroll">
           <div className="sidebar-section">
-            <span className="sidebar-section-label">工作台</span>
-
             <button
               type="button"
               className={`sidebar-nav-item ${
@@ -237,8 +239,10 @@ export function Sidebar({
               }}
             >
               <span className="sidebar-nav-left">
-                <Inbox size={14} />
-                <span className="sidebar-nav-label">今日收件箱</span>
+                <span className="sidebar-icon-slot">
+                  <Inbox size={14} />
+                </span>
+                <span className="sidebar-nav-label">收件箱</span>
               </span>
               <span className="sidebar-count tabular-nums">{urgentCount}</span>
             </button>
@@ -257,8 +261,10 @@ export function Sidebar({
               }}
             >
               <span className="sidebar-nav-left">
-                <Table2 size={14} />
-                <span className="sidebar-nav-label">全部机会</span>
+                <span className="sidebar-icon-slot">
+                  <Table2 size={14} />
+                </span>
+                <span className="sidebar-nav-label">机会列表</span>
               </span>
               <span className="sidebar-count tabular-nums">
                 {payload.records.length}
@@ -274,8 +280,10 @@ export function Sidebar({
               }}
             >
               <span className="sidebar-nav-left">
-                <Kanban size={14} />
-                <span className="sidebar-nav-label">管道看板</span>
+                <span className="sidebar-icon-slot">
+                  <Kanban size={14} />
+                </span>
+                <span className="sidebar-nav-label">看板</span>
               </span>
             </button>
 
@@ -288,15 +296,19 @@ export function Sidebar({
               }}
             >
               <span className="sidebar-nav-left">
-                <BarChart3 size={14} />
-                <span className="sidebar-nav-label">漏斗分析</span>
+                <span className="sidebar-icon-slot">
+                  <BarChart3 size={14} />
+                </span>
+                <span className="sidebar-nav-label">分析</span>
               </span>
             </button>
           </div>
 
           <div className="sidebar-section">
             <span className="sidebar-section-label">智能视图</span>
-            {smartListItems.map((item) => {
+            {SMART_VIEW_ROWS.map((item) => {
+              const Icon = item.icon;
+              const count = smartListCounts[item.id];
               const active = activeSmartList === item.id;
               return (
                 <button
@@ -309,16 +321,16 @@ export function Sidebar({
                   }}
                 >
                   <span className="sidebar-nav-left">
-                    <span
-                      className="stage-dot"
-                      style={{ backgroundColor: item.dotColor }}
-                      aria-hidden="true"
-                    />
+                    <span className="sidebar-icon-slot" aria-hidden="true">
+                      {item.id === "unread_hot" && count > 0 ? (
+                        <span className="signal-dot hot" />
+                      ) : (
+                        <Icon size={14} />
+                      )}
+                    </span>
                     <span className="sidebar-nav-label">{item.label}</span>
                   </span>
-                  <span className="sidebar-count tabular-nums">
-                    {smartListCounts[item.id]}
-                  </span>
+                  <span className="sidebar-count tabular-nums">{count}</span>
                 </button>
               );
             })}
@@ -335,7 +347,9 @@ export function Sidebar({
             }}
           >
             <span className="sidebar-nav-left">
-              <BookOpen size={14} />
+              <span className="sidebar-icon-slot">
+                <BookOpen size={14} />
+              </span>
               <span className="sidebar-nav-label">作战手册</span>
             </span>
           </button>
@@ -348,10 +362,12 @@ export function Sidebar({
             aria-haspopup="menu"
           >
             <span className="sidebar-nav-left">
-              <Database size={14} />
+              <span className="sidebar-icon-slot">
+                <Database size={14} />
+              </span>
               <span className="sidebar-nav-label">数据管理</span>
             </span>
-            <ChevronUp size={13} />
+            <ChevronUp size={13} style={{ color: "var(--text-muted)" }} />
           </button>
 
           {dataMenuOpen ? (

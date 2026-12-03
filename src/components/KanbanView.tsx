@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DragEvent } from "react";
 import { ArrowRight, Check, Copy } from "lucide-react";
-import { getCompanyAvatar } from "../domain/avatar.ts";
 import { classifyDistrict } from "../domain/filters.ts";
 import { getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
 import {
@@ -45,21 +44,16 @@ function getColumnsForScope(scope: KanbanScope): readonly StageMeta[] {
   }
 }
 
-function summarizeColumnMetrics(items: readonly JobRecord[]): string {
+function summarizeAvgSalary(items: readonly JobRecord[]): string {
   let salarySum = 0;
   let salaryCount = 0;
-  let p0Count = 0;
   for (const item of items) {
     if (item.salaryMin > 0) {
       salarySum += item.salaryMin;
       salaryCount += 1;
     }
-    if (item.priority === "P0") {
-      p0Count += 1;
-    }
   }
-  const avg = salaryCount > 0 ? `${Math.round(salarySum / salaryCount)}K` : "—";
-  return `均起薪 ${avg} · P0 ${p0Count}`;
+  return salaryCount > 0 ? `均 ${Math.round(salarySum / salaryCount)}K` : "—";
 }
 
 export function KanbanView({
@@ -147,7 +141,7 @@ export function KanbanView({
             </button>
           ))}
         </div>
-        <span className="kanban-hint">拖拽卡片跨列流转阶段 · 点击卡片打开侧栏</span>
+        <span className="kanban-hint">拖拽卡片流转阶段</span>
       </div>
 
       <div className={`kanban-board scope-${kanbanScope}`}>
@@ -173,19 +167,17 @@ export function KanbanView({
               onDrop={(e) => handleDrop(e, col.id)}
             >
               <div className="kanban-col-head">
-                <div className="kanban-col-title-row">
-                  <div className="kanban-col-title">
-                    <span
-                      className="stage-dot"
-                      style={{ backgroundColor: col.color }}
-                      aria-hidden="true"
-                    />
-                    <span>{col.label}</span>
-                  </div>
-                  <span className="topbar-count tabular-nums">{items.length}</span>
+                <div className="kanban-col-title">
+                  <span
+                    className="stage-dot"
+                    style={{ backgroundColor: col.color }}
+                    aria-hidden="true"
+                  />
+                  <span>{col.label}</span>
+                  <span className="kanban-col-count tabular-nums">{items.length}</span>
                 </div>
                 <span className="kanban-col-metrics tabular-nums">
-                  {summarizeColumnMetrics(items)}
+                  {summarizeAvgSalary(items)}
                 </span>
               </div>
 
@@ -196,9 +188,12 @@ export function KanbanView({
                   items.map((record) => {
                     const hot = isUnreadHot(record);
                     const rotting = getRottingInfo(record);
-                    const avatar = getCompanyAvatar(record.company);
                     const stageMeta = STAGE_MAP[record.stage];
                     const district = classifyDistrict(record.district, record.address);
+                    const metaText =
+                      district && district !== "其他" && district !== "未填写"
+                        ? `${record.salary} · ${district}`
+                        : record.salary;
 
                     return (
                       <article
@@ -207,74 +202,30 @@ export function KanbanView({
                         onDragStart={(e) => handleDragStart(e, record.id)}
                         onDragEnd={handleDragEnd}
                         onClick={() => onOpenDetail(record.id)}
-                        className={`kanban-card ${
-                          hot
-                            ? "is-hot"
-                            : rotting.level !== "none"
-                              ? "is-rotting"
-                              : ""
-                        } ${draggingId === record.id ? "dragging" : ""}`}
+                        className={`kanban-card ${draggingId === record.id ? "dragging" : ""}`}
                       >
                         <div className="kanban-card-top">
                           <div className="kanban-card-company">
-                            <span
-                              className="company-avatar sm"
-                              style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                              aria-hidden="true"
-                            >
-                              {avatar.initials}
-                            </span>
-                            {hot ? <span className="pulse-dot" /> : null}
+                            {hot ? (
+                              <span className="signal-dot hot" aria-label="未读" />
+                            ) : rotting.level !== "none" ? (
+                              <span className="signal-dot rotting" aria-label="待跟进" />
+                            ) : null}
                             <span>{record.company}</span>
                           </div>
-                          <span
-                            className="tabular-nums"
-                            style={{
-                              fontSize: "11.5px",
-                              fontWeight: 600,
-                              color:
-                                record.salaryMin >= 30
-                                  ? "var(--accent-hover)"
-                                  : "var(--text-secondary)",
-                              flexShrink: 0,
-                            }}
-                          >
-                            {record.salary}
-                          </span>
+                          {record.priority === "P0" ? (
+                            <span className="kanban-card-prio">P0</span>
+                          ) : null}
                         </div>
 
-                        <div className="kanban-card-mid">
-                          <span className="kanban-card-role" title={record.role}>
-                            {record.role}
-                          </span>
-                          <span style={{ flexShrink: 0, color: "var(--text-muted)" }}>
-                            {district} ·{" "}
-                            <strong
-                              style={{
-                                color:
-                                  record.priority === "P0"
-                                    ? "var(--p0-color)"
-                                    : "var(--text-muted)",
-                              }}
-                            >
-                              {record.priority}
-                            </strong>
-                          </span>
+                        <div className="kanban-card-role" title={record.role}>
+                          {record.role}
                         </div>
 
                         <div className="kanban-card-bot">
-                          {rotting.level !== "none" ? (
-                            <span className={`rotting-tag ${rotting.level} tabular-nums`}>
-                              {rotting.label}
-                            </span>
-                          ) : (
-                            <span
-                              className="tabular-nums"
-                              style={{ fontSize: "11px", color: "var(--text-muted)" }}
-                            >
-                              {record.lastTime}
-                            </span>
-                          )}
+                          <span className="kanban-card-meta tabular-nums" title={metaText}>
+                            {metaText}
+                          </span>
 
                           <div
                             className="kanban-card-hover-ops"
@@ -283,7 +234,7 @@ export function KanbanView({
                             {record.script.trim() ? (
                               <button
                                 type="button"
-                                className="icon-btn"
+                                className="icon-btn ghost"
                                 style={{ width: "22px", height: "22px" }}
                                 onClick={() => void handleCopy(record)}
                                 title="复制话术"
@@ -299,7 +250,7 @@ export function KanbanView({
                             {stageMeta.nextStage && stageMeta.nextLabel ? (
                               <button
                                 type="button"
-                                className="icon-btn"
+                                className="icon-btn ghost"
                                 style={{ width: "22px", height: "22px" }}
                                 onClick={() => onAdvanceStage(record.id)}
                                 title={`推进：${stageMeta.nextLabel}`}

@@ -1,5 +1,63 @@
-import type { Priority } from "../domain/types.ts";
+import { getSmartListPreset } from "../domain/smartLists.ts";
+import type { RottingInfo, SmartListId } from "../domain/types.ts";
 import { formatIsoDate } from "../domain/validation.ts";
+
+export const SMART_LIST_V3_LABELS: Partial<Record<SmartListId, string>> = {
+  inbox_priority: "收件箱",
+  all_records: "机会列表",
+  unread_hot: "未读",
+  rotting: "待跟进",
+  todo_apply: "待投递",
+  salary_30plus: "高薪 ≥30K",
+  archive: "已归档",
+};
+
+export function getSmartListDisplayTitle(id: SmartListId): string {
+  return SMART_LIST_V3_LABELS[id] ?? getSmartListPreset(id).label;
+}
+
+export function formatCompactTime(rawTime: string): string {
+  const trimmed = rawTime.trim();
+  if (!trimmed) return "—";
+  const isoMatch = /^(\d{4})-(\d{2}-\d{2})(?:\s+\d{1,2}:\d{2})?$/.exec(trimmed);
+  if (isoMatch?.[2]) {
+    return isoMatch[2];
+  }
+  const shortDateTime = /^(\d{1,2}-\d{1,2})\s+\d{1,2}:\d{2}$/.exec(trimmed);
+  if (shortDateTime?.[1]) {
+    return shortDateTime[1];
+  }
+  return trimmed;
+}
+
+export function formatCompactRottingLabel(rotting: RottingInfo): string {
+  return rotting.label.replace(/\s+/g, "");
+}
+
+export function formatDueTriggerLabel(
+  nextDueDate: string | undefined,
+  rotting: RottingInfo,
+  todayIso: string,
+  tomorrowIso: string
+): string {
+  if (nextDueDate) {
+    const mmdd = nextDueDate.length >= 10 ? nextDueDate.slice(5) : nextDueDate;
+    if (rotting.isOverdue) {
+      return `${formatCompactRottingLabel(rotting)} · ${mmdd}`;
+    }
+    if (nextDueDate === todayIso) {
+      return `今天 ${mmdd}`;
+    }
+    if (nextDueDate === tomorrowIso) {
+      return `明天 ${mmdd}`;
+    }
+    return mmdd;
+  }
+  if (rotting.level !== "none") {
+    return `${formatCompactRottingLabel(rotting)} · 设提醒`;
+  }
+  return "设提醒";
+}
 
 export function getSafeExternalUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
@@ -13,28 +71,6 @@ export function getSafeExternalUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function getPriorityBadgeClass(priority: Priority): string {
-  switch (priority) {
-    case "P0":
-      return "badge-p0";
-    case "P1":
-      return "badge-p1";
-    case "P2":
-      return "badge-p2";
-  }
-}
-
-export function getStatusStripParts(
-  lastStatus: string,
-  isHot: boolean
-): { prefix: string | null; text: string } {
-  const text = lastStatus.trim() || "暂无最新动态";
-  if (isHot && !text.startsWith("【未读")) {
-    return { prefix: "未读消息：", text };
-  }
-  return { prefix: null, text };
 }
 
 export function downloadTextFile(

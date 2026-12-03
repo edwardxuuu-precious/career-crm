@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { FormEvent, TextareaHTMLAttributes } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   CalendarCheck,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
+  PanelRight,
   Plus,
   Trash2,
   X,
@@ -14,16 +17,23 @@ import {
 import { getCompanyAvatar } from "../domain/avatar.ts";
 import { parseTimeKey } from "../domain/filters.ts";
 import { findPrivacyWarnings } from "../domain/privacy.ts";
-import { getEffectiveNextAction, getRottingInfo } from "../domain/rotting.ts";
+import { getEffectiveNextAction, getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
 import { isPriority, isStageId, PRIORITIES, STAGE_MAP, STAGES } from "../domain/stages.ts";
 import type { DueDiligenceChecks, JobRecord, StageId } from "../domain/types.ts";
 import { addDaysIsoDate, formatIsoDate } from "../domain/validation.ts";
 import type { UpdateJobOptions } from "../state/useCareerStore.ts";
-import { copyTextToClipboard, getSafeExternalUrl } from "./uiHelpers.ts";
+import {
+  copyTextToClipboard,
+  formatCompactTime,
+  formatDueTriggerLabel,
+  getSafeExternalUrl,
+} from "./uiHelpers.ts";
 
 interface RecordWorkspaceProps {
   record: JobRecord;
   privacyKeywords: readonly string[];
+  inspectorOpen: boolean;
+  onSetInspectorOpen: (open: boolean) => void;
   onChangeStage: (id: string, nextStage: StageId) => void;
   onAdvanceAndNext?: (id: string) => void;
   onUpdateRecord: (
@@ -37,6 +47,8 @@ interface RecordWorkspaceProps {
   onToggleCheck: (id: string, key: keyof DueDiligenceChecks) => void;
   onCopySuccess?: (company: string) => void;
 }
+
+type WorkspaceTab = "overview" | "interview" | "history";
 
 const LOG_PRESETS: readonly string[] = [
   "已发新版A版",
@@ -53,9 +65,60 @@ const CHECK_ITEMS: readonly { key: keyof DueDiligenceChecks; label: string }[] =
   { key: "authority", label: "权责 · 决策空间" },
 ];
 
+type InspectorTextKey =
+  | "district"
+  | "recruiter"
+  | "fundingScale"
+  | "resumeVer"
+  | "address"
+  | "sourceType"
+  | "batchTag";
+
+const INSPECTOR_TEXT_FIELDS: readonly {
+  key: InspectorTextKey;
+  label: string;
+  undoFieldLabel: string;
+  optional?: boolean;
+  showTitle?: boolean;
+}[] = [
+  { key: "district", label: "区域", undoFieldLabel: "区域" },
+  { key: "recruiter", label: "对接人", undoFieldLabel: "对接人" },
+  { key: "fundingScale", label: "融资规模", undoFieldLabel: "融资规模", showTitle: true },
+  { key: "resumeVer", label: "简历版本", undoFieldLabel: "简历版本" },
+  { key: "address", label: "办公地址", undoFieldLabel: "地址" },
+  { key: "sourceType", label: "来源", undoFieldLabel: "来源", optional: true },
+  { key: "batchTag", label: "批次", undoFieldLabel: "批次", optional: true },
+];
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+interface AutoTextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  value: string;
+  minRows?: number;
+}
+
+function AutoTextarea({ value, minRows = 2, ...props }: AutoTextareaProps) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const estimatedRows = Math.max(minRows, value ? value.split("\n").length : minRows);
+
+  useIsomorphicLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [value]);
+
+  return <textarea ref={ref} rows={estimatedRows} value={value} {...props} />;
+}
+
 export function RecordWorkspace({
   record,
   privacyKeywords,
+  inspectorOpen,
+  onSetInspectorOpen,
   onChangeStage,
   onAdvanceAndNext,
   onUpdateRecord,
@@ -65,15 +128,22 @@ export function RecordWorkspace({
   onToggleCheck,
   onCopySuccess,
 }: RecordWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("overview");
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [scriptEditorOpen, setScriptEditorOpen] = useState(false);
   const [logInput, setLogInput] = useState("");
   const [detailInput, setDetailInput] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [copied, setCopied] = useState(false);
 
   const logInputRef = useRef<HTMLInputElement | null>(null);
+  const reminderRef = useRef<HTMLDivElement | null>(null);
   const undoSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
+    setActiveTab("overview");
+    setReminderOpen(false);
+    setScriptEditorOpen(false);
     setLogInput("");
     setDetailInput("");
     setTagInput("");
@@ -87,9 +157,34 @@ export function RecordWorkspace({
     return () => window.clearTimeout(timer);
   }, [copied]);
 
+  useEffect(() => {
+    if (!reminderOpen) return;
+    const handleMouseDown = (event: MouseEvent) => {
+      if (
+        reminderRef.current &&
+        event.target instanceof Node &&
+        !reminderRef.current.contains(event.target)
+      ) {
+        setReminderOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setReminderOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [reminderOpen]);
+
   const avatar = getCompanyAvatar(record.company);
   const stageMeta = STAGE_MAP[record.stage];
   const nextStageId = stageMeta.nextStage;
+  const hot = isUnreadHot(record);
   const rotting = getRottingInfo(record);
   const safeUrl = getSafeExternalUrl(record.url);
   const privacyMatches = findPrivacyWarnings(record.script, privacyKeywords);
@@ -113,6 +208,19 @@ export function RecordWorkspace({
 
   const clearSessionUndo = () => {
     undoSessionRef.current = null;
+  };
+
+  const handleSetDueDate = (nextDueDate: string | undefined, toastMessage: string) => {
+    onUpdateRecord(
+      record.id,
+      { nextDueDate },
+      {
+        recordUndo: true,
+        undoLabel: nextDueDate ? "撤销设置跟进提醒" : "撤销清除跟进提醒",
+        toastMessage,
+      }
+    );
+    setReminderOpen(false);
   };
 
   const handleCopyScript = async () => {
@@ -180,6 +288,7 @@ export function RecordWorkspace({
   const completedChecksCount = CHECK_ITEMS.filter((item) =>
     Boolean(record.checks?.[item.key])
   ).length;
+  const interviewCount = record.interviewDetails?.length ?? 0;
 
   const sortedHistory = record.history
     .map((entry, originalIndex) => ({ entry, originalIndex }))
@@ -188,491 +297,96 @@ export function RecordWorkspace({
       return diff !== 0 ? diff : a.originalIndex - b.originalIndex;
     });
 
-  return (
-    <div className="record-workspace">
-      <div className="workspace-stream">
-        <header className="workspace-head">
-          <div className="workspace-identity">
-            <div
-              className="company-avatar lg"
-              style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-              aria-hidden="true"
-            >
-              {avatar.initials}
-            </div>
-            <div className="workspace-title-block">
-              <div className="workspace-company-row">
-                <h2 className="workspace-company">{record.company}</h2>
-                <span
-                  className="badge"
-                  style={{
-                    color: stageMeta.color,
-                    backgroundColor: stageMeta.bg,
-                    borderColor: stageMeta.border,
-                  }}
-                >
-                  <span
-                    className="stage-dot"
-                    style={{ backgroundColor: stageMeta.color }}
-                  />
-                  {stageMeta.label}
-                </span>
-              </div>
-              <span className="workspace-sub">
-                <span>{record.role}</span>
-                <span> · </span>
-                <span className="tabular-nums" style={{ whiteSpace: "nowrap" }}>
-                  {record.salary}
-                </span>
-                {record.district ? (
-                  <span style={{ whiteSpace: "nowrap" }}> · {record.district}</span>
-                ) : null}
-              </span>
-            </div>
-          </div>
+  const dueLabel = formatDueTriggerLabel(
+    record.nextDueDate,
+    rotting,
+    todayIso,
+    tomorrowIso
+  );
+  const dueClass = rotting.isOverdue
+    ? "is-overdue"
+    : rotting.level !== "none"
+      ? "is-rotting"
+      : record.nextDueDate
+        ? "has-due"
+        : "";
 
-          <div className="workspace-actions">
-            {safeUrl ? (
-              <a
-                href={safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-sm"
-              >
-                <span>打开 JD</span>
-                <ExternalLink size={12} />
-              </a>
-            ) : null}
+  const hasScript = record.script.trim().length > 0;
+  const hasPitch = Boolean(record.pitchAngle?.trim());
+  const hasJd = Boolean(record.jdSummary?.trim());
+  const hasStrategy = record.strategy.trim().length > 0;
 
-            {record.stage !== "interviewing" &&
-            stageMeta.nextStage !== "interviewing" &&
-            stageMeta.group !== "archive" ? (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onChangeStage(record.id, "interviewing")}
-              >
-                <CalendarCheck size={12} />
-                <span>约到面试</span>
-              </button>
-            ) : null}
+  const renderQuickLogComposer = (standalone = false) => (
+    <div
+      className="quick-log-section"
+      style={standalone ? { borderTop: "none", paddingTop: 0 } : undefined}
+    >
+      <form onSubmit={handleLogSubmit} className="inline-add-form">
+        <input
+          ref={logInputRef}
+          type="text"
+          className="inline-add-input"
+          value={logInput}
+          onChange={(e) => setLogInput(e.target.value)}
+          placeholder={
+            standalone ? "输入跟进动态，按 Enter 记录…" : "记录一条跟进动态，按 Enter 保存…"
+          }
+        />
+        {standalone || logInput.trim() ? (
+          <button type="submit" className="btn btn-sm btn-ink">
+            记录
+          </button>
+        ) : null}
+      </form>
 
-            {nextStageId && stageMeta.nextLabel ? (
-              <button
-                type="button"
-                className="btn btn-sm btn-ink"
-                onClick={() =>
-                  onAdvanceAndNext
-                    ? onAdvanceAndNext(record.id)
-                    : onChangeStage(record.id, nextStageId)
-                }
-              >
-                <span>推进：{stageMeta.nextLabel} (E)</span>
-                <ArrowRight size={12} />
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              className="icon-btn btn-danger-ghost"
-              onClick={() => onDeleteRecord(record.id)}
-              title="删除此机会（支持撤销）"
-              aria-label="删除此机会"
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
-        </header>
-
-        {/* Pipedrive-style Next Action & Due Date Bar */}
-        <section className="next-action-bar" aria-label="下一步动作">
-          <div className="next-action-top">
-            <span className="next-action-label">下一步</span>
-            <input
-              type="text"
-              className="next-action-input"
-              value={record.nextAction ?? ""}
-              placeholder={getEffectiveNextAction(record)}
-              onChange={(e) =>
-                updateWithSessionUndo(
-                  "nextAction",
-                  { nextAction: e.target.value || undefined },
-                  `撤销修改「${record.company}」下一步动作`
-                )
-              }
-              onBlur={clearSessionUndo}
-              aria-label="下一步动作"
-            />
-            {rotting.level !== "none" ? (
-              <span className={`rotting-tag ${rotting.level} tabular-nums`}>
-                {rotting.label}
-              </span>
-            ) : null}
-          </div>
-
-          <div className="next-action-due-row">
-            <div className="due-pills">
-              <span className="next-action-label">跟进截止</span>
-              <button
-                type="button"
-                className={`due-chip ${record.nextDueDate === todayIso ? "active" : ""}`}
-                onClick={() =>
-                  onUpdateRecord(
-                    record.id,
-                    { nextDueDate: todayIso },
-                    {
-                      recordUndo: true,
-                      undoLabel: "撤销设定今日跟进",
-                      toastMessage: `已设定「${record.company}」今日跟进 (${todayIso})`,
-                    }
-                  )
-                }
-              >
-                今天
-              </button>
-              <button
-                type="button"
-                className={`due-chip ${
-                  record.nextDueDate === tomorrowIso ? "active" : ""
-                }`}
-                onClick={() =>
-                  onUpdateRecord(
-                    record.id,
-                    { nextDueDate: tomorrowIso },
-                    {
-                      recordUndo: true,
-                      undoLabel: "撤销设定明日跟进",
-                      toastMessage: `已设定「${record.company}」明日跟进 (${tomorrowIso})`,
-                    }
-                  )
-                }
-              >
-                明天
-              </button>
-              <button
-                type="button"
-                className={`due-chip ${record.nextDueDate === plus3Iso ? "active" : ""}`}
-                onClick={() =>
-                  onUpdateRecord(
-                    record.id,
-                    { nextDueDate: plus3Iso },
-                    {
-                      recordUndo: true,
-                      undoLabel: "撤销设定 +3 天跟进",
-                      toastMessage: `已设定「${record.company}」+3 天跟进 (${plus3Iso})`,
-                    }
-                  )
-                }
-              >
-                +3天
-              </button>
-              <input
-                type="date"
-                className="due-date-input tabular-nums"
-                value={record.nextDueDate ?? ""}
-                onChange={(e) =>
-                  onUpdateRecord(
-                    record.id,
-                    { nextDueDate: e.target.value || undefined },
-                    {
-                      recordUndo: true,
-                      undoLabel: "撤销修改跟进截止日",
-                      toastMessage: e.target.value
-                        ? `已设定「${record.company}」跟进截止日 ${e.target.value}`
-                        : `已清除「${record.company}」跟进截止日`,
-                    }
-                  )
-                }
-                aria-label="跟进截止日期"
-              />
-              {record.nextDueDate ? (
-                <button
-                  type="button"
-                  className="due-chip"
-                  onClick={() =>
-                    onUpdateRecord(
-                      record.id,
-                      { nextDueDate: undefined },
-                      {
-                        recordUndo: true,
-                        undoLabel: "撤销清除跟进截止日",
-                        toastMessage: `已清除「${record.company}」跟进截止日`,
-                      }
-                    )
-                  }
-                >
-                  清除
-                </button>
-              ) : null}
-            </div>
-            <span className="tabular-nums" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
-              最近动态：{record.lastTime || "—"}
-            </span>
-          </div>
-        </section>
-
-        {/* Warm Script Execution Card */}
-        <section className="script-box" aria-label="沟通话术">
-          <div className="script-box-head">
-            <input
-              type="text"
-              className="script-label-input"
-              value={record.scriptLabel}
-              placeholder="沟通话术"
-              onChange={(e) =>
-                updateWithSessionUndo(
-                  "scriptLabel",
-                  { scriptLabel: e.target.value },
-                  `撤销修改「${record.company}」话术标题`
-                )
-              }
-              onBlur={clearSessionUndo}
-              aria-label="话术标签"
-            />
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span
-                className="tabular-nums"
-                style={{ fontSize: "11.5px", color: "var(--text-muted)" }}
-              >
-                {record.script.length} 字
-              </span>
-              <button
-                type="button"
-                className={`copy-btn ${copied ? "copied" : ""}`}
-                onClick={() => void handleCopyScript()}
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copied ? "✓ 已复制" : "一键复制 (C)"}</span>
-              </button>
-            </div>
-          </div>
-
-          <textarea
-            className="script-textarea"
-            rows={4}
-            value={record.script}
-            onChange={(e) =>
-              updateWithSessionUndo(
-                "script",
-                { script: e.target.value },
-                `撤销修改「${record.company}」话术`
-              )
-            }
-            onBlur={clearSessionUndo}
-            placeholder="输入首触打招呼、二触或约面回复话术…"
-          />
-
-          {privacyMatches.length > 0 ? (
-            <div className="privacy-banner" role="note">
-              <div style={{ display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
-                <AlertTriangle size={12} />
-                <span>话术隐私提醒（不阻断保存，发出前请确认）</span>
-              </div>
-              {privacyMatches.map((match, idx) => (
-                <div key={idx}>
-                  · {match.label}：<code>{match.excerpt}</code>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </section>
-
-        {/* Editorial Role Analysis & Interview Prep */}
-        <section className="editorial-section">
-          <h3 className="editorial-title">岗位研判与面试备战</h3>
-
-          <div className="editorial-field-block">
-            <span className="editorial-sub-label">JD 简介</span>
-            <textarea
-              className="editorial-textarea"
-              rows={3}
-              value={record.jdSummary ?? ""}
-              onChange={(e) =>
-                updateWithSessionUndo(
-                  "jdSummary",
-                  { jdSummary: e.target.value || undefined },
-                  `撤销修改「${record.company}」JD 简介`
-                )
-              }
-              onBlur={clearSessionUndo}
-              placeholder="点击补充岗位职责、汇报线与硬性要求…"
-            />
-          </div>
-
-          <div className="editorial-field-block">
-            <span className="editorial-sub-label">重点切入方向</span>
-            <textarea
-              className="editorial-textarea"
-              rows={2}
-              value={record.pitchAngle ?? ""}
-              onChange={(e) =>
-                updateWithSessionUndo(
-                  "pitchAngle",
-                  { pitchAngle: e.target.value || undefined },
-                  `撤销修改「${record.company}」切入方向`
-                )
-              }
-              onBlur={clearSessionUndo}
-              placeholder="点击补充最匹配该岗位的 1-2 个过往战果…"
-            />
-          </div>
-
-          <div className="editorial-field-block">
-            <span className="editorial-sub-label">
-              面试详细聊的细节 ({record.interviewDetails?.length ?? 0})
-            </span>
-            {record.interviewDetails && record.interviewDetails.length > 0 ? (
-              <ul className="interview-list">
-                {record.interviewDetails.map((item, idx) => (
-                  <li key={`${idx}-${item.slice(0, 12)}`} className="interview-item">
-                    <span className="interview-num tabular-nums">{idx + 1}.</span>
-                    <span className="interview-item-text">{item}</span>
-                    <button
-                      type="button"
-                      className="interview-item-del"
-                      onClick={() => handleRemoveInterviewDetail(idx)}
-                      aria-label="删除该条面试要点"
-                    >
-                      <X size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <form onSubmit={handleAddInterviewDetail} className="inline-add-form">
-              <input
-                type="text"
-                className="inline-add-input"
-                value={detailInput}
-                onChange={(e) => setDetailInput(e.target.value)}
-                placeholder="+ 添加面试要点（核心项目指标或追问预案，Enter 添加）"
-              />
-              {detailInput.trim() ? (
-                <button type="submit" className="btn btn-sm">
-                  <Plus size={12} />
-                  <span>添加</span>
-                </button>
-              ) : null}
-            </form>
-          </div>
-
-          <div className="editorial-field-block">
-            <span className="editorial-sub-label">推进策略</span>
-            <textarea
-              className="editorial-textarea"
-              rows={2}
-              value={record.strategy}
-              onChange={(e) =>
-                updateWithSessionUndo(
-                  "strategy",
-                  { strategy: e.target.value },
-                  `撤销修改「${record.company}」推进策略`
-                )
-              }
-              onBlur={clearSessionUndo}
-              placeholder="点击补充沟通节奏与博弈策略…"
-            />
-          </div>
-        </section>
-
-        {/* Activity Stream */}
-        <section className="editorial-section">
-          <h3 className="editorial-title">
-            <span>跟进时间轴</span>
-            <span className="tabular-nums">{record.history.length} 条</span>
-          </h3>
-
-          <form onSubmit={handleLogSubmit} className="inline-add-form">
-            <input
-              ref={logInputRef}
-              type="text"
-              className="inline-add-input"
-              value={logInput}
-              onChange={(e) => setLogInput(e.target.value)}
-              placeholder="输入跟进动态，按 Enter 记录…"
-            />
-            <button type="submit" className="btn btn-sm btn-ink">
-              记录
-            </button>
-          </form>
-
-          <div className="preset-chips">
-            {LOG_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className="preset-chip"
-                onClick={() => {
-                  setLogInput(preset);
-                  logInputRef.current?.focus();
-                }}
-              >
-                + {preset}
-              </button>
-            ))}
-          </div>
-
-          {sortedHistory.length > 0 ? (
-            <div className="timeline-list">
-              {sortedHistory.map(({ entry, originalIndex }) => (
-                <div key={`${entry.time}-${originalIndex}`} className="timeline-item">
-                  <div className="timeline-left">
-                    <span className="timeline-time tabular-nums">{entry.time}</span>
-                    <span className="timeline-event">{entry.event}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="timeline-del-btn"
-                    onClick={() => onDeleteHistoryLog(record.id, originalIndex)}
-                  >
-                    删除
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-              暂无跟进动态
-            </span>
-          )}
-        </section>
-
-        {/* Interview Notes */}
-        <section className="editorial-section">
-          <h3 className="editorial-title">面试笔记</h3>
-          <textarea
-            className="editorial-textarea"
-            rows={3}
-            style={{ backgroundColor: "var(--bg-subtle)" }}
-            value={record.notes ?? ""}
-            onChange={(e) =>
-              updateWithSessionUndo(
-                "notes",
-                { notes: e.target.value || undefined },
-                `撤销修改「${record.company}」面试笔记`
-              )
-            }
-            onBlur={clearSessionUndo}
-            placeholder="面试复盘、团队风格、薪资结构或待确认问题（自动保存）…"
-          />
-        </section>
+      <div className="preset-chips">
+        {LOG_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className="preset-chip"
+            onClick={() => {
+              setLogInput(preset);
+              logInputRef.current?.focus();
+            }}
+          >
+            + {preset}
+          </button>
+        ))}
       </div>
+    </div>
+  );
 
-      {/* Right Attio-Style Property Inspector */}
-      <aside className="workspace-inspector" aria-label="属性面板">
-        <section className="inspector-section">
-          <h3 className="inspector-heading">属性</h3>
-          <div className="prop-table">
-            <div className="prop-row">
-              <span className="prop-key">阶段</span>
-              <div className="prop-val">
+  return (
+    <div className={`record-workspace ${inspectorOpen ? "inspector-open" : ""}`}>
+      <div className="workspace-stream">
+        <div className="workspace-stream-inner">
+          <header className="workspace-hero">
+            <div className="workspace-identity">
+              <div
+                className="company-avatar hero"
+                style={{ backgroundColor: avatar.bg, color: avatar.fg }}
+                aria-hidden="true"
+              >
+                {avatar.initials}
+              </div>
+              <div className="workspace-title-block">
+                <h2 className="workspace-company">{record.company}</h2>
+                <span className="workspace-role">{record.role}</span>
+              </div>
+            </div>
+
+            {/* Inline Property Ribbon */}
+            <div className="property-ribbon">
+              <div className="ribbon-select-wrap">
                 <span
                   className="stage-dot"
                   style={{ backgroundColor: stageMeta.color }}
+                  aria-hidden="true"
                 />
                 <select
-                  className="prop-select"
+                  className="ribbon-select"
+                  aria-label="当前阶段"
                   value={record.stage}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -680,7 +394,6 @@ export function RecordWorkspace({
                       onChangeStage(record.id, val);
                     }
                   }}
-                  aria-label="阶段"
                 >
                   {STAGES.map((stage) => (
                     <option key={stage.id} value={stage.id}>
@@ -688,315 +401,849 @@ export function RecordWorkspace({
                     </option>
                   ))}
                 </select>
+                <ChevronDown size={12} className="ribbon-select-caret" aria-hidden="true" />
               </div>
-            </div>
 
-            <div className="prop-row">
-              <span className="prop-key">优先级</span>
-              <div className="prop-val">
-                <div className="prio-toggle" role="group" aria-label="优先级">
-                  {PRIORITIES.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`prio-opt ${record.priority === p ? "active" : ""} ${
-                        p === "P0" ? "p0" : ""
-                      }`}
-                      onClick={() => {
-                        if (isPriority(p) && record.priority !== p) {
-                          onUpdateRecord(
-                            record.id,
-                            { priority: p },
-                            { recordUndo: true, undoLabel: "撤销修改优先级" }
-                          );
-                        }
-                      }}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">薪资</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input tabular-nums"
-                  value={record.salary}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "salary",
-                      { salary: e.target.value },
-                      `撤销修改「${record.company}」薪资`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="面议"
-                  aria-label="薪资展示"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  className="prop-input tabular-nums"
-                  style={{ width: "48px", flexShrink: 0, textAlign: "right" }}
-                  value={record.salaryMin}
-                  onChange={(e) => {
-                    const parsed = Number(e.target.value);
-                    updateWithSessionUndo(
-                      "salaryMin",
-                      {
-                        salaryMin: Number.isFinite(parsed)
-                          ? Math.max(0, parsed)
-                          : 0,
-                      },
-                      `撤销修改「${record.company}」起薪`
-                    );
-                  }}
-                  onBlur={clearSessionUndo}
-                  title="起薪下限 (K)"
-                  aria-label="起薪下限"
-                />
-                <span
+              <div className="ribbon-select-wrap">
+                <select
+                  className="ribbon-select"
+                  aria-label="当前优先级"
+                  value={record.priority}
                   style={{
-                    fontSize: "11px",
-                    color: "var(--text-muted)",
-                    flexShrink: 0,
-                    paddingRight: "2px",
+                    color:
+                      record.priority === "P0"
+                        ? "var(--p0-color)"
+                        : "var(--text-secondary)",
+                    fontWeight: record.priority === "P0" ? 600 : 500,
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (isPriority(val) && val !== record.priority) {
+                      onUpdateRecord(
+                        record.id,
+                        { priority: val },
+                        { recordUndo: true, undoLabel: "撤销修改优先级" }
+                      );
+                    }
                   }}
                 >
-                  K起
-                </span>
+                  {PRIORITIES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="ribbon-select-caret" aria-hidden="true" />
               </div>
-            </div>
 
-            <div className="prop-row">
-              <span className="prop-key">区域</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.district}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "district",
-                      { district: e.target.value },
-                      `撤销修改「${record.company}」区域`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
+              <button
+                type="button"
+                className="ribbon-meta-btn tabular-nums"
+                onClick={() => onSetInspectorOpen(true)}
+                title="点击编辑薪资与档案属性"
+              >
+                {record.salary}
+              </button>
 
-            <div className="prop-row">
-              <span className="prop-key">对接人</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.recruiter}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "recruiter",
-                      { recruiter: e.target.value },
-                      `撤销修改「${record.company}」对接人`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">融资规模</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.fundingScale}
-                  title={record.fundingScale}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "fundingScale",
-                      { fundingScale: e.target.value },
-                      `撤销修改「${record.company}」融资规模`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">简历版本</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.resumeVer}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "resumeVer",
-                      { resumeVer: e.target.value },
-                      `撤销修改「${record.company}」简历版本`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">办公地址</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.address}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "address",
-                      { address: e.target.value },
-                      `撤销修改「${record.company}」地址`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">来源</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.sourceType ?? ""}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "sourceType",
-                      { sourceType: e.target.value || undefined },
-                      `撤销修改「${record.company}」来源`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">批次</span>
-              <div className="prop-val">
-                <input
-                  type="text"
-                  className="prop-input"
-                  value={record.batchTag ?? ""}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "batchTag",
-                      { batchTag: e.target.value || undefined },
-                      `撤销修改「${record.company}」批次`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="—"
-                />
-              </div>
-            </div>
-
-            <div className="prop-row">
-              <span className="prop-key">JD 链接</span>
-              <div className="prop-val">
-                <input
-                  type="url"
-                  className="prop-input"
-                  value={record.url}
-                  onChange={(e) =>
-                    updateWithSessionUndo(
-                      "url",
-                      { url: e.target.value },
-                      `撤销修改「${record.company}」链接`
-                    )
-                  }
-                  onBlur={clearSessionUndo}
-                  placeholder="https://..."
-                />
-                {safeUrl ? (
-                  <a
-                    href={safeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="icon-btn"
-                    style={{ flexShrink: 0, width: "24px", height: "24px" }}
-                    title="打开 JD 链接"
+              {record.district && record.district !== "未填写" ? (
+                <>
+                  <span className="ribbon-sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="ribbon-meta-btn"
+                    onClick={() => onSetInspectorOpen(true)}
+                    title="点击编辑区域与地址"
                   >
-                    <ExternalLink size={11} />
-                  </a>
+                    {record.district}
+                  </button>
+                </>
+              ) : null}
+
+              {record.recruiter ? (
+                <>
+                  <span className="ribbon-sep" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="ribbon-meta-btn"
+                    onClick={() => onSetInspectorOpen(true)}
+                    title="点击编辑对接人"
+                  >
+                    {record.recruiter}
+                  </button>
+                </>
+              ) : null}
+
+              <div className="reminder-wrap" ref={reminderRef}>
+                <button
+                  type="button"
+                  className={`reminder-btn tabular-nums ${dueClass}`}
+                  onClick={() => setReminderOpen((prev) => !prev)}
+                  aria-expanded={reminderOpen}
+                >
+                  <Calendar size={12} />
+                  <span>{dueLabel}</span>
+                </button>
+
+                {reminderOpen ? (
+                  <div className="reminder-popover" role="dialog" aria-label="设置跟进提醒">
+                    <span className="reminder-popover-title">跟进提醒日期</span>
+                    <div className="reminder-quick-row">
+                      <button
+                        type="button"
+                        className={`reminder-quick-btn ${
+                          record.nextDueDate === todayIso ? "active" : ""
+                        }`}
+                        onClick={() =>
+                          handleSetDueDate(
+                            todayIso,
+                            `已设定「${record.company}」今日跟进 (${todayIso})`
+                          )
+                        }
+                      >
+                        今天
+                      </button>
+                      <button
+                        type="button"
+                        className={`reminder-quick-btn ${
+                          record.nextDueDate === tomorrowIso ? "active" : ""
+                        }`}
+                        onClick={() =>
+                          handleSetDueDate(
+                            tomorrowIso,
+                            `已设定「${record.company}」明日跟进 (${tomorrowIso})`
+                          )
+                        }
+                      >
+                        明天
+                      </button>
+                      <button
+                        type="button"
+                        className={`reminder-quick-btn ${
+                          record.nextDueDate === plus3Iso ? "active" : ""
+                        }`}
+                        onClick={() =>
+                          handleSetDueDate(
+                            plus3Iso,
+                            `已设定「${record.company}」+3 天跟进 (${plus3Iso})`
+                          )
+                        }
+                      >
+                        +3天
+                      </button>
+                    </div>
+                    <div className="reminder-date-row">
+                      <input
+                        type="date"
+                        className="reminder-date-input tabular-nums"
+                        value={record.nextDueDate ?? ""}
+                        onChange={(e) => {
+                          const val = e.target.value || undefined;
+                          handleSetDueDate(
+                            val,
+                            val
+                              ? `已设定「${record.company}」跟进截止日 ${val}`
+                              : `已清除「${record.company}」跟进截止日`
+                          );
+                        }}
+                        aria-label="自定义跟进提醒日期"
+                      />
+                      {record.nextDueDate ? (
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-ghost"
+                          onClick={() =>
+                            handleSetDueDate(
+                              undefined,
+                              `已清除「${record.company}」跟进截止日`
+                            )
+                          }
+                        >
+                          清除
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
                 ) : null}
               </div>
             </div>
-          </div>
-        </section>
 
-        <section className="inspector-section">
-          <h3 className="inspector-heading">
-            <span>排雷 4 问</span>
-            <span className="tabular-nums">{completedChecksCount}/4</span>
-          </h3>
-          <div className="checks-list">
-            {CHECK_ITEMS.map((item) => (
-              <label key={item.key} className="check-row">
+            {/* Clean Action Row */}
+            <div className="workspace-actions">
+              {nextStageId && stageMeta.nextLabel ? (
+                <button
+                  type="button"
+                  className="btn btn-ink"
+                  onClick={() =>
+                    onAdvanceAndNext
+                      ? onAdvanceAndNext(record.id)
+                      : onChangeStage(record.id, nextStageId)
+                  }
+                  title="推进到下一阶段 (E)"
+                >
+                  <span>推进：{stageMeta.nextLabel}</span>
+                  <ArrowRight size={13} />
+                </button>
+              ) : null}
+
+              {record.stage !== "interviewing" &&
+              stageMeta.nextStage !== "interviewing" &&
+              stageMeta.group !== "archive" ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => onChangeStage(record.id, "interviewing")}
+                >
+                  <CalendarCheck size={13} />
+                  <span>约到面试</span>
+                </button>
+              ) : null}
+
+              {safeUrl ? (
+                <a
+                  href={safeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn"
+                >
+                  <span>打开 JD</span>
+                  <ExternalLink size={12} />
+                </a>
+              ) : null}
+
+              <button
+                type="button"
+                className={`btn ${inspectorOpen ? "btn-active" : ""}`}
+                onClick={() => onSetInspectorOpen(!inspectorOpen)}
+                aria-pressed={inspectorOpen}
+                title="切换右侧档案与排雷面板 (I)"
+              >
+                <PanelRight size={13} />
+                <span className="tabular-nums">档案与排雷 ({completedChecksCount}/4)</span>
+              </button>
+
+              <button
+                type="button"
+                className="icon-btn btn-danger-ghost"
+                onClick={() => onDeleteRecord(record.id)}
+                title="删除此机会（支持撤销）"
+                aria-label="删除此机会"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </header>
+
+          {/* Underlined Internal Tabs */}
+          <nav className="workspace-tabs" role="tablist" aria-label="详情板块切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "overview"}
+              className={`workspace-tab-btn ${activeTab === "overview" ? "active" : ""}`}
+              onClick={() => setActiveTab("overview")}
+            >
+              <span>当前推进</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "interview"}
+              className={`workspace-tab-btn ${activeTab === "interview" ? "active" : ""}`}
+              onClick={() => setActiveTab("interview")}
+            >
+              <span>岗位与面试</span>
+              {interviewCount > 0 ? (
+                <span className="workspace-tab-count tabular-nums">{interviewCount}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "history"}
+              className={`workspace-tab-btn ${activeTab === "history" ? "active" : ""}`}
+              onClick={() => setActiveTab("history")}
+            >
+              <span>跟进记录</span>
+              <span className="workspace-tab-count tabular-nums">
+                {record.history.length}
+              </span>
+            </button>
+          </nav>
+
+          {/* Tab 1: 当前推进 */}
+          {activeTab === "overview" ? (
+            <div className="workspace-tab-body">
+              {record.lastStatus.trim() ? (
+                <div className={`status-strip ${hot ? "hot" : ""}`}>
+                  <div className="status-strip-main">
+                    {hot ? <span className="status-strip-tag">未读</span> : null}
+                    <span>{record.lastStatus}</span>
+                  </div>
+                  <span className="status-strip-time tabular-nums">
+                    {formatCompactTime(record.lastTime)}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="next-action-line">
+                <ArrowRight size={14} className="next-action-icon" aria-hidden="true" />
+                <span className="next-action-prefix">下一步：</span>
                 <input
-                  type="checkbox"
-                  checked={Boolean(record.checks?.[item.key])}
-                  onChange={() => onToggleCheck(record.id, item.key)}
+                  type="text"
+                  className="next-action-input"
+                  value={record.nextAction ?? ""}
+                  placeholder={getEffectiveNextAction(record)}
+                  onChange={(e) =>
+                    updateWithSessionUndo(
+                      "nextAction",
+                      { nextAction: e.target.value || undefined },
+                      `撤销修改「${record.company}」下一步动作`
+                    )
+                  }
+                  onBlur={clearSessionUndo}
+                  aria-label="下一步动作"
                 />
-                <span>{item.label}</span>
-              </label>
-            ))}
-          </div>
-        </section>
+              </div>
 
-        <section className="inspector-section">
-          <h3 className="inspector-heading">标签</h3>
-          {record.tags.length > 0 ? (
-            <div className="tags-wrap">
-              {record.tags.map((tag) => (
-                <span key={tag} className="tag-chip">
-                  <span>{tag}</span>
-                  <button
-                    type="button"
-                    className="tag-chip-del"
-                    onClick={() => handleRemoveTag(tag)}
-                    aria-label={`移除标签 ${tag}`}
-                  >
-                    <X size={10} />
-                  </button>
-                </span>
-              ))}
+              {hasScript || scriptEditorOpen ? (
+                <section className="script-card" aria-label="沟通话术">
+                  <div className="script-card-head">
+                    <input
+                      type="text"
+                      className="script-label-input"
+                      value={record.scriptLabel}
+                      placeholder="沟通话术"
+                      onChange={(e) =>
+                        updateWithSessionUndo(
+                          "scriptLabel",
+                          { scriptLabel: e.target.value },
+                          `撤销修改「${record.company}」话术标题`
+                        )
+                      }
+                      onBlur={clearSessionUndo}
+                      aria-label="话术标签"
+                    />
+                    <div className="script-card-meta">
+                      <span className="script-char-count tabular-nums">
+                        {record.script.length} 字
+                      </span>
+                      <button
+                        type="button"
+                        className={`copy-btn ${copied ? "copied" : ""}`}
+                        onClick={() => void handleCopyScript()}
+                      >
+                        {copied ? <Check size={12} /> : <Copy size={12} />}
+                        <span>{copied ? "✓ 已复制" : "复制话术"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <AutoTextarea
+                    className="script-textarea"
+                    minRows={2}
+                    value={record.script}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "script",
+                        { script: e.target.value },
+                        `撤销修改「${record.company}」话术`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="输入首触打招呼、二触或约面回复话术…"
+                  />
+
+                  {privacyMatches.length > 0 ? (
+                    <div className="privacy-banner" role="note">
+                      <div style={{ display: "flex", alignItems: "center", gap: "5px", fontWeight: 600 }}>
+                        <AlertTriangle size={12} />
+                        <span>话术隐私提醒（不阻断保存，发出前请确认）</span>
+                      </div>
+                      {privacyMatches.map((match, idx) => (
+                        <div key={idx}>
+                          · {match.label}：<code>{match.excerpt}</code>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </section>
+              ) : (
+                <button
+                  type="button"
+                  className="add-script-trigger"
+                  onClick={() => setScriptEditorOpen(true)}
+                >
+                  <Plus size={13} />
+                  <span>添加沟通话术</span>
+                </button>
+              )}
+
+              {hasPitch ? (
+                <section className="editorial-block">
+                  <span className="editorial-block-label">重点切入方向</span>
+                  <AutoTextarea
+                    className="editorial-prose-input"
+                    minRows={2}
+                    value={record.pitchAngle ?? ""}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "pitchAngle",
+                        { pitchAngle: e.target.value || undefined },
+                        `撤销修改「${record.company}」切入方向`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="补充最匹配该岗位的 1-2 个过往战果…"
+                  />
+                </section>
+              ) : null}
+
+              {hasJd ? (
+                <section className="editorial-block">
+                  <span className="editorial-block-label">JD 简介</span>
+                  <AutoTextarea
+                    className="editorial-prose-input"
+                    minRows={2}
+                    value={record.jdSummary ?? ""}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "jdSummary",
+                        { jdSummary: e.target.value || undefined },
+                        `撤销修改「${record.company}」JD 简介`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="补充岗位职责、汇报线与硬性要求…"
+                  />
+                </section>
+              ) : null}
+
+              {interviewCount > 0 ? (
+                <button
+                  type="button"
+                  className="editorial-jump-link"
+                  onClick={() => setActiveTab("interview")}
+                >
+                  <span>查看 {interviewCount} 条面试深聊要点</span>
+                  <ArrowRight size={13} />
+                </button>
+              ) : null}
+
+              {hasStrategy ? (
+                <section className="editorial-block">
+                  <span className="editorial-block-label">推进策略</span>
+                  <AutoTextarea
+                    className="editorial-prose-input"
+                    minRows={2}
+                    value={record.strategy}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "strategy",
+                        { strategy: e.target.value },
+                        `撤销修改「${record.company}」推进策略`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="补充沟通节奏与博弈策略…"
+                  />
+                </section>
+              ) : null}
+
+              {renderQuickLogComposer()}
             </div>
           ) : null}
-          <form onSubmit={handleAddTag}>
-            <input
-              type="text"
-              className="inline-add-input"
-              style={{ width: "100%" }}
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              placeholder="+ 标签（按 Enter 添加）"
-            />
-          </form>
-        </section>
-      </aside>
+
+          {/* Tab 2: 岗位与面试 */}
+          {activeTab === "interview" ? (
+            <div className="workspace-tab-body" style={{ gap: "24px" }}>
+              <section className="editorial-block">
+                <span className="editorial-block-label">JD 简介</span>
+                <AutoTextarea
+                  className="editorial-prose-input"
+                  minRows={3}
+                  value={record.jdSummary ?? ""}
+                  onChange={(e) =>
+                    updateWithSessionUndo(
+                      "jdSummary",
+                      { jdSummary: e.target.value || undefined },
+                      `撤销修改「${record.company}」JD 简介`
+                    )
+                  }
+                  onBlur={clearSessionUndo}
+                  placeholder="点击补充岗位职责、汇报线与硬性要求…"
+                />
+              </section>
+
+              <section className="editorial-block">
+                <span className="editorial-block-label">重点切入方向</span>
+                <AutoTextarea
+                  className="editorial-prose-input"
+                  minRows={2}
+                  value={record.pitchAngle ?? ""}
+                  onChange={(e) =>
+                    updateWithSessionUndo(
+                      "pitchAngle",
+                      { pitchAngle: e.target.value || undefined },
+                      `撤销修改「${record.company}」切入方向`
+                    )
+                  }
+                  onBlur={clearSessionUndo}
+                  placeholder="点击补充最匹配该岗位的 1-2 个过往战果…"
+                />
+              </section>
+
+              <section className="editorial-block">
+                <span className="editorial-block-label">
+                  面试详细聊的细节 ({interviewCount})
+                </span>
+                {record.interviewDetails && record.interviewDetails.length > 0 ? (
+                  <ul className="interview-list">
+                    {record.interviewDetails.map((item, idx) => (
+                      <li key={`${idx}-${item.slice(0, 12)}`} className="interview-item">
+                        <span className="interview-num tabular-nums">{idx + 1}.</span>
+                        <span className="interview-item-text">{item}</span>
+                        <button
+                          type="button"
+                          className="interview-item-del"
+                          onClick={() => handleRemoveInterviewDetail(idx)}
+                          aria-label="删除该条面试要点"
+                        >
+                          <X size={12} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <form onSubmit={handleAddInterviewDetail} className="inline-add-form">
+                  <input
+                    type="text"
+                    className="inline-add-input"
+                    value={detailInput}
+                    onChange={(e) => setDetailInput(e.target.value)}
+                    placeholder="+ 添加面试要点（核心项目指标或追问预案，Enter 添加）"
+                  />
+                  {detailInput.trim() ? (
+                    <button type="submit" className="btn btn-sm">
+                      <Plus size={12} />
+                      <span>添加</span>
+                    </button>
+                  ) : null}
+                </form>
+              </section>
+
+              <section className="editorial-block">
+                <span className="editorial-block-label">推进策略</span>
+                <AutoTextarea
+                  className="editorial-prose-input"
+                  minRows={2}
+                  value={record.strategy}
+                  onChange={(e) =>
+                    updateWithSessionUndo(
+                      "strategy",
+                      { strategy: e.target.value },
+                      `撤销修改「${record.company}」推进策略`
+                    )
+                  }
+                  onBlur={clearSessionUndo}
+                  placeholder="点击补充沟通节奏与博弈策略…"
+                />
+              </section>
+
+              <section className="editorial-block">
+                <span className="editorial-block-label">面试笔记</span>
+                <AutoTextarea
+                  className="editorial-prose-input"
+                  minRows={3}
+                  value={record.notes ?? ""}
+                  onChange={(e) =>
+                    updateWithSessionUndo(
+                      "notes",
+                      { notes: e.target.value || undefined },
+                      `撤销修改「${record.company}」面试笔记`
+                    )
+                  }
+                  onBlur={clearSessionUndo}
+                  placeholder="面试复盘、团队风格、薪资结构或待确认问题（自动保存）…"
+                />
+              </section>
+            </div>
+          ) : null}
+
+          {activeTab === "history" ? (
+            <div className="workspace-tab-body">
+              {renderQuickLogComposer(true)}
+
+              {sortedHistory.length > 0 ? (
+                <div className="timeline-list">
+                  {sortedHistory.map(({ entry, originalIndex }) => (
+                    <div key={`${entry.time}-${originalIndex}`} className="timeline-item">
+                      <div className="timeline-left">
+                        <span className="timeline-time tabular-nums">{entry.time}</span>
+                        <span className="timeline-event">{entry.event}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="timeline-del-btn"
+                        onClick={() => onDeleteHistoryLog(record.id, originalIndex)}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
+                  暂无跟进记录
+                </span>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* On-Demand Right Property Inspector Sheet (300px) */}
+      {inspectorOpen ? (
+        <aside className="workspace-inspector" aria-label="档案属性面板">
+          <div className="inspector-head">
+            <h3 className="inspector-head-title">档案与排雷</h3>
+            <button
+              type="button"
+              className="icon-btn ghost"
+              onClick={() => onSetInspectorOpen(false)}
+              aria-label="关闭档案面板"
+              title="关闭面板 (I)"
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          <section className="inspector-section">
+            <h4 className="inspector-heading">属性</h4>
+            <div className="prop-table">
+              <div className="prop-row">
+                <span className="prop-key">阶段</span>
+                <div className="prop-val">
+                  <span
+                    className="stage-dot"
+                    style={{ backgroundColor: stageMeta.color }}
+                  />
+                  <select
+                    className="prop-select"
+                    value={record.stage}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (isStageId(val)) {
+                        onChangeStage(record.id, val);
+                      }
+                    }}
+                    aria-label="阶段"
+                  >
+                    {STAGES.map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="prop-row">
+                <span className="prop-key">优先级</span>
+                <div className="prop-val">
+                  <div className="prio-toggle" role="group" aria-label="优先级">
+                    {PRIORITIES.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`prio-opt ${record.priority === p ? "active" : ""} ${
+                          p === "P0" ? "p0" : ""
+                        }`}
+                        onClick={() => {
+                          if (isPriority(p) && record.priority !== p) {
+                            onUpdateRecord(
+                              record.id,
+                              { priority: p },
+                              { recordUndo: true, undoLabel: "撤销修改优先级" }
+                            );
+                          }
+                        }}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="prop-row">
+                <span className="prop-key">薪资</span>
+                <div className="prop-val">
+                  <input
+                    type="text"
+                    className="prop-input tabular-nums"
+                    value={record.salary}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "salary",
+                        { salary: e.target.value },
+                        `撤销修改「${record.company}」薪资`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="面议"
+                    aria-label="薪资展示"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className="prop-input tabular-nums"
+                    style={{ width: "48px", flexShrink: 0, textAlign: "right" }}
+                    value={record.salaryMin}
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
+                      updateWithSessionUndo(
+                        "salaryMin",
+                        {
+                          salaryMin: Number.isFinite(parsed)
+                            ? Math.max(0, parsed)
+                            : 0,
+                        },
+                        `撤销修改「${record.company}」起薪`
+                      );
+                    }}
+                    onBlur={clearSessionUndo}
+                    title="起薪下限 (K)"
+                    aria-label="起薪下限"
+                  />
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      color: "var(--text-muted)",
+                      flexShrink: 0,
+                      paddingRight: "2px",
+                    }}
+                  >
+                    K起
+                  </span>
+                </div>
+              </div>
+
+              {INSPECTOR_TEXT_FIELDS.map((field) => {
+                const rawVal = record[field.key] ?? "";
+                return (
+                  <div key={field.key} className="prop-row">
+                    <span className="prop-key">{field.label}</span>
+                    <div className="prop-val">
+                      <input
+                        type="text"
+                        className="prop-input"
+                        value={rawVal}
+                        title={field.showTitle ? rawVal : undefined}
+                        onChange={(e) =>
+                          updateWithSessionUndo(
+                            field.key,
+                            {
+                              [field.key]: field.optional
+                                ? e.target.value || undefined
+                                : e.target.value,
+                            },
+                            `撤销修改「${record.company}」${field.undoFieldLabel}`
+                          )
+                        }
+                        onBlur={clearSessionUndo}
+                        placeholder="—"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="prop-row">
+                <span className="prop-key">JD 链接</span>
+                <div className="prop-val">
+                  <input
+                    type="url"
+                    className="prop-input"
+                    value={record.url}
+                    onChange={(e) =>
+                      updateWithSessionUndo(
+                        "url",
+                        { url: e.target.value },
+                        `撤销修改「${record.company}」链接`
+                      )
+                    }
+                    onBlur={clearSessionUndo}
+                    placeholder="https://..."
+                  />
+                  {safeUrl ? (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="icon-btn ghost"
+                      style={{ flexShrink: 0, width: "24px", height: "24px" }}
+                      title="打开 JD 链接"
+                    >
+                      <ExternalLink size={11} />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="inspector-section">
+            <h4 className="inspector-heading">
+              <span>排雷 4 问</span>
+              <span className="tabular-nums">{completedChecksCount}/4</span>
+            </h4>
+            <div className="checks-list">
+              {CHECK_ITEMS.map((item) => (
+                <label key={item.key} className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(record.checks?.[item.key])}
+                    onChange={() => onToggleCheck(record.id, item.key)}
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section className="inspector-section">
+            <h4 className="inspector-heading">标签</h4>
+            {record.tags.length > 0 ? (
+              <div className="tags-wrap">
+                {record.tags.map((tag) => (
+                  <span key={tag} className="tag-chip">
+                    <span>{tag}</span>
+                    <button
+                      type="button"
+                      className="tag-chip-del"
+                      onClick={() => handleRemoveTag(tag)}
+                      aria-label={`移除标签 ${tag}`}
+                    >
+                      <X size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            <form onSubmit={handleAddTag}>
+              <input
+                type="text"
+                className="inline-add-input"
+                style={{ width: "100%", height: "30px" }}
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                placeholder="+ 标签（按 Enter 添加）"
+              />
+            </form>
+          </section>
+        </aside>
+      ) : null}
     </div>
   );
 }

@@ -19,7 +19,7 @@ import { parseDataFilePayload } from "../src/domain/validation.ts";
 
 const noop = () => {};
 
-describe("v2 UI component rendering", () => {
+describe("v3 Calm UI component rendering", () => {
   const payload = parseDataFilePayload(demoSeed);
   const insights = computeInsights(payload.records);
   const active = payload.records[0];
@@ -39,10 +39,11 @@ describe("v2 UI component rendering", () => {
     archive: insights.archiveCount,
   };
 
-  it("renders App shell, Sidebar, HeaderBar, and InboxView 3-pane workspace", () => {
+  it("renders calm v3 App shell, Sidebar, HeaderBar, and 2-pane InboxView with on-demand inspector", () => {
     const appHtml = renderToStaticMarkup(createElement(App));
-    expect(appHtml).toContain("今日收件箱");
-    expect(appHtml).toContain("新增机会");
+    expect(appHtml).toContain("收件箱");
+    expect(appHtml).toContain("机会列表");
+    expect(appHtml).toContain('aria-label="新增机会"');
 
     const sidebarHtml = renderToStaticMarkup(
       createElement(Sidebar, {
@@ -53,6 +54,7 @@ describe("v2 UI component rendering", () => {
         activeSmartList: "inbox_priority",
         smartListCounts: smartCounts,
         urgentCount: 6,
+        collapsed: false,
         mobileOpen: false,
         onCloseMobile: noop,
         onSelectView: noop,
@@ -65,9 +67,13 @@ describe("v2 UI component rendering", () => {
         onNotifyError: noop,
       })
     );
-    expect(sidebarHtml).toContain("停滞预警");
-    expect(sidebarHtml).toContain("起薪 ≥ 30K");
+    expect(sidebarHtml).toContain("未读");
+    expect(sidebarHtml).toContain("待跟进");
+    expect(sidebarHtml).toContain("待投递");
+    expect(sidebarHtml).toContain("高薪 ≥30K");
+    expect(sidebarHtml).toContain("已归档");
     expect(sidebarHtml).toContain("作战手册");
+    expect(sidebarHtml).not.toContain("快速跳转…");
 
     const headerHtml = renderToStaticMarkup(
       createElement(HeaderBar, {
@@ -79,26 +85,31 @@ describe("v2 UI component rendering", () => {
         totalCount: 14,
         saving: false,
         saveError: null,
+        sidebarCollapsed: false,
+        inspectorOpen: false,
         searchInputRef: { current: null },
         onOpenMobileSidebar: noop,
-        onViewChange: noop,
+        onToggleSidebar: noop,
+        onToggleInspector: noop,
         onUpdateFilter: noop,
         onResetFilter: noop,
-        onOpenCommandPalette: noop,
       })
     );
     expect(headerHtml).toContain("8 / 14");
     expect(headerHtml).toContain("筛选");
+    expect(headerHtml).toContain("档案");
+    expect(headerHtml).not.toContain("⌘K");
 
-    const inboxHtml = renderToStaticMarkup(
+    const inboxClosedHtml = renderToStaticMarkup(
       createElement(InboxView, {
         queueRecords: payload.records.slice(0, 8),
         activeRecord: active,
         inboxTab: "filtered",
-        sortBy: "urgency",
+        inspectorOpen: false,
         privacyKeywords: [],
         onChangeTab: noop,
         onSelectRecord: noop,
+        onSetInspectorOpen: noop,
         onChangeStage: noop,
         onAdvanceAndNext: noop,
         onUpdateRecord: noop,
@@ -109,12 +120,38 @@ describe("v2 UI component rendering", () => {
         onResetToAll: noop,
       })
     );
-    expect(inboxHtml).toContain(active.company);
-    expect(inboxHtml).toContain("排雷 4 问");
-    expect(inboxHtml).toContain("跟进时间轴");
+    expect(inboxClosedHtml).toContain(active.company);
+    expect(inboxClosedHtml).toContain("当前推进");
+    expect(inboxClosedHtml).toContain("岗位与面试");
+    expect(inboxClosedHtml).toContain("跟进记录");
+    expect(inboxClosedHtml).toContain("档案与排雷");
+    expect(inboxClosedHtml).not.toContain("排雷 4 问");
+    expect(inboxClosedHtml).not.toContain('type="date"');
+
+    const inboxOpenHtml = renderToStaticMarkup(
+      createElement(InboxView, {
+        queueRecords: payload.records.slice(0, 8),
+        activeRecord: active,
+        inboxTab: "filtered",
+        inspectorOpen: true,
+        privacyKeywords: [],
+        onChangeTab: noop,
+        onSelectRecord: noop,
+        onSetInspectorOpen: noop,
+        onChangeStage: noop,
+        onAdvanceAndNext: noop,
+        onUpdateRecord: noop,
+        onDeleteRecord: noop,
+        onAddHistoryLog: noop,
+        onDeleteHistoryLog: noop,
+        onToggleCheck: noop,
+        onResetToAll: noop,
+      })
+    );
+    expect(inboxOpenHtml).toContain("排雷 4 问");
   });
 
-  it("renders TableView with BulkActionBar, KanbanView, InsightsView, and modals", () => {
+  it("renders streamlined TableView, KanbanView, InsightsView, and modals", () => {
     const tableHtml = renderToStaticMarkup(
       createElement(TableView, {
         records: payload.records,
@@ -136,6 +173,8 @@ describe("v2 UI component rendering", () => {
     );
     expect(tableHtml).toContain("已选 2 家");
     expect(tableHtml).toContain("设今日跟进");
+    expect(tableHtml).toContain("最新动态与提醒");
+    expect(tableHtml).not.toContain('type="date"');
 
     const kanbanHtml = renderToStaticMarkup(
       createElement(KanbanView, {
@@ -148,7 +187,7 @@ describe("v2 UI component rendering", () => {
       })
     );
     expect(kanbanHtml).toContain("面试推进");
-    expect(kanbanHtml).toContain("均起薪");
+    expect(kanbanHtml).toContain("均 ");
 
     const insightsHtml = renderToStaticMarkup(
       createElement(InsightsView, {
@@ -190,6 +229,8 @@ describe("v2 UI component rendering", () => {
         privacyKeywords: [],
         activeIndex: 0,
         totalFiltered: 14,
+        inspectorOpen: true,
+        onSetInspectorOpen: noop,
         onClose: noop,
         onNavigate: noop,
         onChangeStage: noop,
@@ -201,6 +242,7 @@ describe("v2 UI component rendering", () => {
       })
     );
     expect(drawerHtml).toContain("1 / 14");
+    expect(drawerHtml).toContain("排雷 4 问");
 
     const newModalHtml = renderToStaticMarkup(
       createElement(NewJobModal, {
