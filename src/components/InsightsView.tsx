@@ -23,6 +23,7 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
       stage,
       onlyActive: false,
       backlogOnly: false,
+      onlyArchive: false,
     });
   };
 
@@ -44,6 +45,7 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
       stage,
       onlyActive: false,
       backlogOnly: false,
+      onlyArchive: false,
     });
   };
 
@@ -51,38 +53,50 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
     <div className="insights-view">
       <div className="kpi-grid">
         <div className="panel kpi-card">
-          <span className="kpi-label">活跃跟进中</span>
+          <span className="kpi-label">活跃管道</span>
           <span className="kpi-value tabular-nums">{insights.activeCount}</span>
           <span className="kpi-sub tabular-nums">
-            P0 活跃重点：{insights.p0ActiveCount} 家
+            P0 重点 {insights.p0ActiveCount} 家 · 面试推进 {insights.interviewingCount} 家
           </span>
         </div>
 
         <div className="panel kpi-card">
-          <span className="kpi-label">未读急回 · 待推进</span>
-          <span className="kpi-value tabular-nums" style={{ color: "var(--hot)" }}>
-            {insights.unreadHotCount}
+          <span className="kpi-label">停滞 / 逾期预警</span>
+          <span
+            className="kpi-value tabular-nums"
+            style={{
+              color:
+                insights.overdueCount > 0 || insights.rottingCount > 0
+                  ? "var(--rotting)"
+                  : "var(--text-primary)",
+            }}
+          >
+            {insights.rottingCount}
           </span>
           <span className="kpi-sub tabular-nums">
-            面试中 {insights.interviewingCount} 家 · 待我行动 {insights.actionNowCount} 家
+            逾期 {insights.overdueCount} · 今日到期 {insights.dueTodayCount} · 未读急回{" "}
+            {insights.unreadHotCount}
           </span>
         </div>
 
         <div className="panel kpi-card">
-          <span className="kpi-label">活跃平均起薪</span>
-          <span className="kpi-value tabular-nums" style={{ color: "var(--accent-hover)" }}>
+          <span className="kpi-label">待投递池</span>
+          <span className="kpi-value tabular-nums">{insights.backlogCount}</span>
+          <span className="kpi-sub tabular-nums">
+            已归档 {insights.archiveCount} 家 · 总计 {insights.totalCount} 家
+          </span>
+        </div>
+
+        <div className="panel kpi-card">
+          <span className="kpi-label">活跃池平均起薪</span>
+          <span
+            className="kpi-value tabular-nums"
+            style={{ color: "var(--accent-hover)" }}
+          >
             {insights.avgActiveSalaryMin > 0 ? `${insights.avgActiveSalaryMin}K` : "—"}
           </span>
           <span className="kpi-sub tabular-nums">
-            已收录 JD 档案：{insights.withJdCount} / {insights.totalCount} 家
-          </span>
-        </div>
-
-        <div className="panel kpi-card">
-          <span className="kpi-label">待投递 / 归档池</span>
-          <span className="kpi-value tabular-nums">{insights.backlogCount}</span>
-          <span className="kpi-sub tabular-nums">
-            归档与过滤池：{insights.archiveCount} 家
+            已录入 JD：{insights.withJdCount} / {insights.totalCount} 家
           </span>
         </div>
       </div>
@@ -165,7 +179,7 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
                 </button>
               ))
             ) : (
-              <span style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
+              <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                 暂无区域分布数据
               </span>
             )}
@@ -198,9 +212,17 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
           </div>
 
           {insights.sourceCounts.length > 0 ? (
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", paddingTop: "6px" }}>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", paddingTop: "4px" }}>
               {insights.sourceCounts.map((src) => (
-                <span key={src.id} className="badge badge-neutral tabular-nums">
+                <span
+                  key={src.id}
+                  className="badge tabular-nums"
+                  style={{
+                    background: "var(--bg-subtle)",
+                    borderColor: "var(--border-subtle)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
                   {src.label} · {src.count}
                 </span>
               ))}
@@ -210,7 +232,7 @@ export function InsightsView({ insights, onApplyDrilldown }: InsightsViewProps) 
       </div>
 
       <section className="panel insight-panel">
-        <h3 className="insight-title">优先级 × 阶段矩阵（点击任意非零格直达列表）</h3>
+        <h3 className="insight-title">优先级 × 阶段矩阵（点击非零格直达机会）</h3>
         <div className="matrix-wrap">
           <table className="matrix-table">
             <thead>

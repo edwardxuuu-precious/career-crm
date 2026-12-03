@@ -27,6 +27,8 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
   const [batchTag, setBatchTag] = useState("");
   const [url, setUrl] = useState("");
   const [lastStatus, setLastStatus] = useState("");
+  const [nextAction, setNextAction] = useState("");
+  const [nextDueDate, setNextDueDate] = useState("");
   const [jdSummary, setJdSummary] = useState("");
   const [pitchAngle, setPitchAngle] = useState("");
   const [strategy, setStrategy] = useState("");
@@ -62,6 +64,8 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
     setBatchTag("");
     setUrl("");
     setLastStatus("");
+    setNextAction("");
+    setNextDueDate("");
     setJdSummary("");
     setPitchAngle("");
     setStrategy("");
@@ -90,6 +94,8 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
       recruiter: recruiter.trim(),
       resumeVer: resumeVer.trim(),
       lastStatus: lastStatus.trim(),
+      nextAction: nextAction.trim(),
+      nextDueDate: nextDueDate.trim(),
       strategy: strategy.trim(),
       scriptLabel: scriptLabel.trim() || "首轮破冰话术",
       script: script.trim(),
@@ -116,17 +122,19 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="新增求职岗位"
+      aria-label="新增求职机会"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="modal-card">
         <header className="modal-header">
-          <h2 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>新增求职岗位</h2>
+          <h2 style={{ margin: 0, fontSize: "15.5px", fontWeight: 700 }}>
+            新增求职机会
+          </h2>
           <button
             type="button"
-            className="btn btn-sm"
+            className="icon-btn"
             onClick={onClose}
             aria-label="关闭弹窗"
           >
@@ -194,6 +202,26 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
                     </option>
                   ))}
                 </select>
+              </label>
+
+              <label className="form-field">
+                <span className="form-label">下一步动作</span>
+                <input
+                  className="form-control"
+                  value={nextAction}
+                  onChange={(e) => setNextAction(e.target.value)}
+                  placeholder="例如：发定制简历与作品集"
+                />
+              </label>
+
+              <label className="form-field">
+                <span className="form-label">跟进截止日</span>
+                <input
+                  type="date"
+                  className="form-control tabular-nums"
+                  value={nextDueDate}
+                  onChange={(e) => setNextDueDate(e.target.value)}
+                />
               </label>
 
               <label className="form-field">
@@ -340,7 +368,7 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
               </label>
 
               <label className="form-field full">
-                <span className="form-label">下一步策略</span>
+                <span className="form-label">推进策略</span>
                 <input
                   className="form-control"
                   value={strategy}
@@ -398,7 +426,7 @@ export function NewJobModal({ open, onClose, onCreate }: NewJobModalProps) {
             <button type="button" className="btn" onClick={onClose}>
               取消
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-ink">
               创建并打开详情
             </button>
           </footer>

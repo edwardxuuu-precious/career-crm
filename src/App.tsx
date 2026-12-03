@@ -1,15 +1,18 @@
-import { useEffect, useRef } from "react";
-import { BattlePlanStrip } from "./components/BattlePlanStrip.tsx";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BattlePlanModal } from "./components/BattlePlanModal.tsx";
+import { CommandPalette } from "./components/CommandPalette.tsx";
 import { DetailDrawer } from "./components/DetailDrawer.tsx";
-import { FilterToolbar } from "./components/FilterToolbar.tsx";
-import { FocusView } from "./components/FocusView.tsx";
-import { FunnelStrip } from "./components/FunnelStrip.tsx";
+import { HeaderBar } from "./components/HeaderBar.tsx";
+import { InboxView } from "./components/InboxView.tsx";
 import { InsightsView } from "./components/InsightsView.tsx";
 import { KanbanView } from "./components/KanbanView.tsx";
 import { NewJobModal } from "./components/NewJobModal.tsx";
+import { Sidebar } from "./components/Sidebar.tsx";
 import { TableView } from "./components/TableView.tsx";
 import { Toast } from "./components/Toast.tsx";
-import { Topbar } from "./components/Topbar.tsx";
+import { copyTextToClipboard } from "./components/uiHelpers.ts";
+import { isRottingOrDue, isUnreadHot } from "./domain/rotting.ts";
+import { STAGE_MAP } from "./domain/stages.ts";
 import type { FilterState, ViewMode } from "./domain/types.ts";
 import { useCareerStore } from "./state/useCareerStore.ts";
 
@@ -23,176 +26,311 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 const KEY_TO_VIEW: Record<string, ViewMode> = {
-  "1": "focus",
-  "2": "kanban",
-  "3": "table",
+  "1": "inbox",
+  "2": "table",
+  "3": "kanban",
   "4": "insights",
 };
 
 export function App() {
   const store = useCareerStore();
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const urgentCount = useMemo(
+    () =>
+      store.records.filter(
+        (r) =>
+          STAGE_MAP[r.stage].group !== "archive" &&
+          (isUnreadHot(r) ||
+            isRottingOrDue(r) ||
+            r.stage === "interviewing" ||
+            r.stage === "action_now" ||
+            (r.stage === "resume_review" && r.priority === "P0"))
+      ).length,
+    [store.records]
+  );
+
+  const handleCopyToast = (company: string) => {
+    store.notifyToast(`已复制「${company}」沟通话术`, "success", false);
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        store.setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (event.key === "Escape") {
+        if (store.commandPaletteOpen) {
+          event.preventDefault();
+          store.setCommandPaletteOpen(false);
+          return;
+        }
         if (store.newModalOpen) {
           event.preventDefault();
           store.setNewModalOpen(false);
           return;
         }
-        if (store.activeRecordId !== null) {
+        if (store.battlePlanOpen) {
+          event.preventDefault();
+          store.setBattlePlanOpen(false);
+          return;
+        }
+        if (mobileSidebarOpen) {
+          event.preventDefault();
+          setMobileSidebarOpen(false);
+          return;
+        }
+        if (store.view !== "inbox" && store.activeRecordId !== null) {
           event.preventDefault();
           store.setActiveRecordId(null);
+          return;
+        }
+        if (store.selectedIds.size > 0) {
+          event.preventDefault();
+          store.clearSelection();
         }
         return;
       }
 
-      if (isEditableElement(event.target)) return;
+      if (
+        store.commandPaletteOpen ||
+        store.newModalOpen ||
+        store.battlePlanOpen ||
+        isEditableElement(event.target)
+      ) {
+        return;
+      }
 
-      if (event.key === "/" && !store.newModalOpen) {
+      if (event.key === "/") {
         event.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
 
       const mappedView = KEY_TO_VIEW[event.key];
-      if (mappedView && !store.newModalOpen) {
+      if (mappedView) {
         event.preventDefault();
         store.setView(mappedView);
         return;
       }
 
+      const drawerOpen = store.view !== "inbox" && store.activeRecordId !== null;
+
       if (
-        store.activeRecordId !== null &&
-        !store.newModalOpen &&
-        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+        (store.view === "inbox" || drawerOpen) &&
+        (event.key === "j" || event.key === "ArrowDown")
       ) {
         event.preventDefault();
-        store.navigateDrawer(event.key === "ArrowLeft" ? "prev" : "next");
+        store.navigateRecord("next");
+        return;
+      }
+
+      if (
+        (store.view === "inbox" || drawerOpen) &&
+        (event.key === "k" || event.key === "ArrowUp")
+      ) {
+        event.preventDefault();
+        store.navigateRecord("prev");
+        return;
+      }
+
+      if (drawerOpen && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        store.navigateRecord(event.key === "ArrowLeft" ? "prev" : "next");
+        return;
+      }
+
+      if (store.view === "inbox" && event.key.toLowerCase() === "e" && store.activeRecord) {
+        event.preventDefault();
+        store.advanceAndNext(store.activeRecord.id);
+        return;
+      }
+
+      if (
+        (store.view === "inbox" || drawerOpen) &&
+        event.key.toLowerCase() === "c" &&
+        store.activeRecord?.script.trim()
+      ) {
+        event.preventDefault();
+        const targetRecord = store.activeRecord;
+        void copyTextToClipboard(targetRecord.script).then((ok) => {
+          if (ok) {
+            store.notifyToast(`已复制「${targetRecord.company}」沟通话术`, "success", false);
+          }
+        });
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    mobileSidebarOpen,
+    store.activeRecord,
     store.activeRecordId,
-    store.navigateDrawer,
+    store.advanceAndNext,
+    store.battlePlanOpen,
+    store.clearSelection,
+    store.commandPaletteOpen,
+    store.navigateRecord,
     store.newModalOpen,
+    store.notifyToast,
+    store.selectedIds.size,
     store.setActiveRecordId,
+    store.setBattlePlanOpen,
+    store.setCommandPaletteOpen,
     store.setNewModalOpen,
     store.setView,
+    store.view,
   ]);
 
   const handleInsightsDrilldown = (patch: Partial<FilterState>) => {
     store.updateFilter(patch);
-    store.setView("focus");
-  };
-
-  const handleCopyToast = (company: string) => {
-    store.notifyToast(`已复制「${company}」沟通话术`, "success", false);
+    store.setView("table");
   };
 
   return (
-    <div className="app-shell">
-      <Topbar
+    <div className="crm-shell">
+      <Sidebar
         config={store.config}
         payload={store.payload}
         storageMode={store.storageMode}
-        saving={store.saving}
-        saveError={store.saveError}
-        search={store.filter.search}
-        onSearchChange={(value) => store.updateFilter({ search: value })}
-        searchInputRef={searchInputRef}
-        battlePlanOpen={store.battlePlanOpen}
-        onToggleBattlePlan={() => store.setBattlePlanOpen((prev) => !prev)}
+        view={store.view}
+        activeSmartList={store.activeSmartList}
+        smartListCounts={store.smartListCounts}
+        urgentCount={urgentCount}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        onSelectView={store.setView}
+        onApplySmartList={store.applySmartList}
+        onOpenCommandPalette={() => store.setCommandPaletteOpen(true)}
         onOpenNewModal={() => store.setNewModalOpen(true)}
+        onOpenBattlePlan={() => store.setBattlePlanOpen(true)}
         onImportJson={store.importJsonPayload}
         onResetToDemo={store.resetToDemo}
         onNotifyError={(msg) => store.notifyToast(msg, "error", false)}
       />
 
-      <main className="app-main">
-        <BattlePlanStrip
-          config={store.config}
-          open={store.battlePlanOpen}
-          onClose={() => store.setBattlePlanOpen(false)}
-        />
-
-        <FunnelStrip
-          insights={store.insights}
-          filter={store.filter}
-          onSelectStage={store.selectFunnelStage}
-        />
-
-        <FilterToolbar
+      <div className="crm-main">
+        <HeaderBar
           view={store.view}
-          onViewChange={store.setView}
+          activeSmartList={store.activeSmartList}
           filter={store.filter}
-          onUpdateFilter={store.updateFilter}
-          onResetFilter={store.resetFilter}
           filterOptions={store.filterOptions}
           filteredCount={store.filteredRecords.length}
           totalCount={store.records.length}
+          saving={store.saving}
+          saveError={store.saveError}
+          searchInputRef={searchInputRef}
+          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onViewChange={store.setView}
+          onUpdateFilter={store.updateFilter}
+          onResetFilter={store.resetFilter}
+          onOpenCommandPalette={() => store.setCommandPaletteOpen(true)}
         />
 
-        {store.loading ? (
-          <section className="panel empty-state">
-            <h3>正在载入求职工作台…</h3>
-            <p>正在同步本地档案与漏斗状态</p>
-          </section>
-        ) : store.view === "focus" ? (
-          <FocusView
-            records={store.filteredRecords}
-            totalCount={store.records.length}
-            filter={store.filter}
-            onOpenDetail={store.setActiveRecordId}
-            onAdvanceStage={store.advanceStage}
-            onResetFilter={store.resetFilter}
-            onOpenNewModal={() => store.setNewModalOpen(true)}
-            onCopySuccess={handleCopyToast}
-          />
-        ) : store.view === "kanban" ? (
-          <KanbanView
-            records={store.filteredRecords}
-            kanbanScope={store.kanbanScope}
-            onChangeScope={store.setKanbanScope}
-            onChangeStage={store.changeStage}
-            onAdvanceStage={store.advanceStage}
-            onOpenDetail={store.setActiveRecordId}
-          />
-        ) : store.view === "table" ? (
-          <TableView
-            records={store.filteredRecords}
-            filter={store.filter}
-            onUpdateFilter={store.updateFilter}
-            onChangeStage={store.changeStage}
-            onOpenDetail={store.setActiveRecordId}
-          />
-        ) : (
-          <InsightsView
-            insights={store.insights}
-            onApplyDrilldown={handleInsightsDrilldown}
-          />
-        )}
-      </main>
+        <main className="crm-viewport">
+          {store.loading ? (
+            <section className="empty-state">
+              <h3>正在载入求职工作台…</h3>
+              <p>正在同步本地档案与漏斗状态</p>
+            </section>
+          ) : store.view === "inbox" ? (
+            <InboxView
+              queueRecords={store.inboxQueueRecords}
+              activeRecord={store.activeRecord}
+              inboxTab={store.inboxTab}
+              sortBy={store.filter.sortBy}
+              privacyKeywords={store.config.privacyKeywords ?? []}
+              onChangeTab={store.setInboxTab}
+              onSelectRecord={store.setActiveRecordId}
+              onChangeStage={store.changeStage}
+              onAdvanceAndNext={store.advanceAndNext}
+              onUpdateRecord={store.updateRecord}
+              onDeleteRecord={store.deleteRecord}
+              onAddHistoryLog={store.addHistoryLog}
+              onDeleteHistoryLog={store.deleteHistoryLog}
+              onToggleCheck={store.toggleCheck}
+              onCopySuccess={handleCopyToast}
+              onResetToAll={() => store.applySmartList("all_records")}
+            />
+          ) : store.view === "table" ? (
+            <TableView
+              records={store.filteredRecords}
+              filter={store.filter}
+              selectedIds={store.selectedIds}
+              onUpdateFilter={store.updateFilter}
+              onResetFilter={store.resetFilter}
+              onChangeStage={store.changeStage}
+              onUpdateRecord={store.updateRecord}
+              onOpenDetail={store.setActiveRecordId}
+              onCopySuccess={handleCopyToast}
+              onToggleSelect={store.toggleSelect}
+              onSelectMany={store.selectMany}
+              onClearSelection={store.clearSelection}
+              onBulkChangeStage={store.bulkChangeStage}
+              onBulkChangePriority={store.bulkChangePriority}
+              onBulkSetDueDate={store.bulkSetDueDate}
+              onBulkDelete={store.bulkDelete}
+            />
+          ) : store.view === "kanban" ? (
+            <KanbanView
+              records={store.filteredRecords}
+              kanbanScope={store.kanbanScope}
+              onChangeScope={store.setKanbanScope}
+              onChangeStage={store.changeStage}
+              onAdvanceStage={store.advanceStage}
+              onOpenDetail={store.setActiveRecordId}
+              onCopySuccess={handleCopyToast}
+            />
+          ) : (
+            <InsightsView
+              insights={store.insights}
+              onApplyDrilldown={handleInsightsDrilldown}
+            />
+          )}
+        </main>
+      </div>
 
-      <DetailDrawer
-        record={store.activeRecord}
-        privacyKeywords={store.config.privacyKeywords ?? []}
-        activeIndex={store.activeIndexInFiltered}
-        totalFiltered={store.filteredRecords.length}
-        onClose={() => store.setActiveRecordId(null)}
-        onNavigate={store.navigateDrawer}
-        onChangeStage={store.changeStage}
-        onUpdateRecord={store.updateRecord}
-        onDeleteRecord={store.deleteRecord}
-        onAddHistoryLog={store.addHistoryLog}
-        onDeleteHistoryLog={store.deleteHistoryLog}
-        onToggleCheck={store.toggleCheck}
-        onCopySuccess={handleCopyToast}
+      {store.view !== "inbox" ? (
+        <DetailDrawer
+          record={store.activeRecord}
+          privacyKeywords={store.config.privacyKeywords ?? []}
+          activeIndex={store.activeIndexInFiltered}
+          totalFiltered={store.navListLength}
+          onClose={() => store.setActiveRecordId(null)}
+          onNavigate={store.navigateRecord}
+          onChangeStage={store.changeStage}
+          onUpdateRecord={store.updateRecord}
+          onDeleteRecord={store.deleteRecord}
+          onAddHistoryLog={store.addHistoryLog}
+          onDeleteHistoryLog={store.deleteHistoryLog}
+          onToggleCheck={store.toggleCheck}
+          onCopySuccess={handleCopyToast}
+        />
+      ) : null}
+
+      <CommandPalette
+        open={store.commandPaletteOpen}
+        records={store.records}
+        payload={store.payload}
+        onClose={() => store.setCommandPaletteOpen(false)}
+        onJumpToRecord={store.jumpToRecord}
+        onSelectView={store.setView}
+        onApplySmartList={store.applySmartList}
+        onOpenNewModal={() => store.setNewModalOpen(true)}
+        onOpenBattlePlan={() => store.setBattlePlanOpen(true)}
+      />
+
+      <BattlePlanModal
+        config={store.config}
+        open={store.battlePlanOpen}
+        onClose={() => store.setBattlePlanOpen(false)}
       />
 
       <NewJobModal

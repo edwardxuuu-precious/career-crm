@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DragEvent } from "react";
-import { ArrowRight } from "lucide-react";
-import { classifyDistrict, isUnreadHot } from "../domain/filters.ts";
+import { ArrowRight, Check, Copy } from "lucide-react";
+import { getCompanyAvatar } from "../domain/avatar.ts";
+import { classifyDistrict } from "../domain/filters.ts";
+import { getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
 import {
   ACTIVE_STAGES,
   BACKLOG_STAGES,
@@ -14,7 +16,7 @@ import type {
   StageId,
   StageMeta,
 } from "../domain/types.ts";
-import { getPriorityBadgeClass, getStatusStripParts } from "./JobCard.tsx";
+import { copyTextToClipboard } from "./uiHelpers.ts";
 
 interface KanbanViewProps {
   records: JobRecord[];
@@ -23,6 +25,7 @@ interface KanbanViewProps {
   onChangeStage: (id: string, nextStage: StageId) => void;
   onAdvanceStage: (id: string) => void;
   onOpenDetail: (id: string) => void;
+  onCopySuccess?: (company: string) => void;
 }
 
 const SCOPE_MODES: readonly { id: KanbanScope; label: string }[] = [
@@ -42,6 +45,23 @@ function getColumnsForScope(scope: KanbanScope): readonly StageMeta[] {
   }
 }
 
+function summarizeColumnMetrics(items: readonly JobRecord[]): string {
+  let salarySum = 0;
+  let salaryCount = 0;
+  let p0Count = 0;
+  for (const item of items) {
+    if (item.salaryMin > 0) {
+      salarySum += item.salaryMin;
+      salaryCount += 1;
+    }
+    if (item.priority === "P0") {
+      p0Count += 1;
+    }
+  }
+  const avg = salaryCount > 0 ? `${Math.round(salarySum / salaryCount)}K` : "—";
+  return `均起薪 ${avg} · P0 ${p0Count}`;
+}
+
 export function KanbanView({
   records,
   kanbanScope,
@@ -49,9 +69,17 @@ export function KanbanView({
   onChangeStage,
   onAdvanceStage,
   onOpenDetail,
+  onCopySuccess,
 }: KanbanViewProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverStage, setDragOverStage] = useState<StageId | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = window.setTimeout(() => setCopiedId(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copiedId]);
 
   const columns = getColumnsForScope(kanbanScope);
 
@@ -96,8 +124,16 @@ export function KanbanView({
     setDragOverStage(null);
   };
 
+  const handleCopy = async (record: JobRecord) => {
+    const ok = await copyTextToClipboard(record.script);
+    if (ok) {
+      setCopiedId(record.id);
+      onCopySuccess?.(record.company);
+    }
+  };
+
   return (
-    <section className="kanban-wrap" aria-label="求职漏斗看板">
+    <section className="kanban-wrap" aria-label="求职管道看板">
       <div className="kanban-topbar">
         <div className="segmented" role="group" aria-label="看板列数模式">
           {SCOPE_MODES.map((mode) => (
@@ -111,10 +147,10 @@ export function KanbanView({
             </button>
           ))}
         </div>
-        <span className="kanban-hint">拖拽卡片跨列流转阶段，支持操作撤销</span>
+        <span className="kanban-hint">拖拽卡片跨列流转阶段 · 点击卡片打开侧栏</span>
       </div>
 
-      <div className={`kanban-board scope-${kanbanScope}`}>
+      <div className="kanban-board">
         {columns.map((col) => {
           const items = grouped.get(col.id) ?? [];
           const isDropTarget = dragOverStage === col.id;
@@ -123,32 +159,46 @@ export function KanbanView({
               key={col.id}
               className={`kanban-col ${isDropTarget ? "drag-over" : ""}`}
               onDragOver={(e) => handleDragOver(e, col.id)}
-              onDragLeave={() => {
-                if (dragOverStage === col.id) setDragOverStage(null);
+              onDragLeave={(e) => {
+                if (
+                  dragOverStage === col.id &&
+                  !(
+                    e.relatedTarget instanceof Node &&
+                    e.currentTarget.contains(e.relatedTarget)
+                  )
+                ) {
+                  setDragOverStage(null);
+                }
               }}
               onDrop={(e) => handleDrop(e, col.id)}
             >
               <div className="kanban-col-head">
-                <div className="kanban-col-title">
-                  <span
-                    className="stage-pill-dot"
-                    style={{ backgroundColor: col.color }}
-                    aria-hidden="true"
-                  />
-                  <span>{col.label}</span>
+                <div className="kanban-col-title-row">
+                  <div className="kanban-col-title">
+                    <span
+                      className="stage-dot"
+                      style={{ backgroundColor: col.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{col.label}</span>
+                  </div>
+                  <span className="topbar-count tabular-nums">{items.length}</span>
                 </div>
-                <span className="count-pill tabular-nums">{items.length}</span>
+                <span className="kanban-col-metrics tabular-nums">
+                  {summarizeColumnMetrics(items)}
+                </span>
               </div>
 
               <div className="kanban-col-cards">
                 {items.length === 0 ? (
-                  <div className="kanban-empty">拖拽卡片到此列</div>
+                  <div className="kanban-empty">拖拽机会到此列</div>
                 ) : (
                   items.map((record) => {
                     const hot = isUnreadHot(record);
+                    const rotting = getRottingInfo(record);
+                    const avatar = getCompanyAvatar(record.company);
                     const stageMeta = STAGE_MAP[record.stage];
                     const district = classifyDistrict(record.district, record.address);
-                    const statusParts = getStatusStripParts(record.lastStatus, hot);
 
                     return (
                       <article
@@ -156,79 +206,106 @@ export function KanbanView({
                         draggable
                         onDragStart={(e) => handleDragStart(e, record.id)}
                         onDragEnd={handleDragEnd}
-                        className={`kanban-card ${hot ? "is-hot" : ""} ${
-                          draggingId === record.id ? "dragging" : ""
-                        }`}
+                        onClick={() => onOpenDetail(record.id)}
+                        className={`kanban-card ${
+                          hot
+                            ? "is-hot"
+                            : rotting.level !== "none"
+                              ? "is-rotting"
+                              : ""
+                        } ${draggingId === record.id ? "dragging" : ""}`}
                       >
-                        <div className="card-head">
-                          <div className="card-identity">
-                            <div className="card-company-row">
-                              {hot ? <span className="pulse-dot" /> : null}
-                              <strong style={{ fontSize: "13.5px" }}>
-                                {record.company}
-                              </strong>
-                            </div>
-                            <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                              {record.role}
+                        <div className="kanban-card-top">
+                          <div className="kanban-card-company">
+                            <span
+                              className="company-avatar sm"
+                              style={{ backgroundColor: avatar.bg, color: avatar.fg }}
+                              aria-hidden="true"
+                            >
+                              {avatar.initials}
                             </span>
+                            {hot ? <span className="pulse-dot" /> : null}
+                            <span>{record.company}</span>
                           </div>
-                          <span className={`badge ${getPriorityBadgeClass(record.priority)}`}>
-                            {record.priority}
-                          </span>
-                        </div>
-
-                        <div className="card-badges">
                           <span
-                            className={`badge badge-salary tabular-nums ${
-                              record.salaryMin >= 30 ? "high" : ""
-                            }`}
+                            className="tabular-nums"
+                            style={{
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                              color:
+                                record.salaryMin >= 30
+                                  ? "var(--accent-hover)"
+                                  : "var(--text-secondary)",
+                              flexShrink: 0,
+                            }}
                           >
                             {record.salary}
                           </span>
-                          {district ? (
-                            <span className="badge badge-neutral">{district}</span>
-                          ) : null}
                         </div>
 
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            color: hot ? "var(--hot)" : "var(--text-secondary)",
-                            display: "-webkit-box",
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: "vertical",
-                            overflow: "hidden",
-                          }}
-                        >
-                          {statusParts.prefix ? (
-                            <strong>{statusParts.prefix}</strong>
-                          ) : null}
-                          {statusParts.text}
-                        </div>
-
-                        <div className="kanban-card-actions">
-                          <span
-                            className="tabular-nums"
-                            style={{ fontSize: "11px", color: "var(--text-muted)" }}
-                          >
-                            {record.lastTime}
+                        <div className="kanban-card-mid">
+                          <span className="kanban-card-role" title={record.role}>
+                            {record.role}
                           </span>
-                          <div style={{ display: "flex", gap: "6px" }}>
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() => onOpenDetail(record.id)}
+                          <span style={{ flexShrink: 0, color: "var(--text-muted)" }}>
+                            {district} ·{" "}
+                            <strong
+                              style={{
+                                color:
+                                  record.priority === "P0"
+                                    ? "var(--p0-color)"
+                                    : "var(--text-muted)",
+                              }}
                             >
-                              详情
-                            </button>
+                              {record.priority}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="kanban-card-bot">
+                          {rotting.level !== "none" ? (
+                            <span className={`rotting-tag ${rotting.level} tabular-nums`}>
+                              {rotting.label}
+                            </span>
+                          ) : (
+                            <span
+                              className="tabular-nums"
+                              style={{ fontSize: "11px", color: "var(--text-muted)" }}
+                            >
+                              {record.lastTime}
+                            </span>
+                          )}
+
+                          <div
+                            className="kanban-card-hover-ops"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {record.script.trim() ? (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: "22px", height: "22px" }}
+                                onClick={() => void handleCopy(record)}
+                                title="复制话术"
+                                aria-label={`复制 ${record.company} 话术`}
+                              >
+                                {copiedId === record.id ? (
+                                  <Check size={11} />
+                                ) : (
+                                  <Copy size={11} />
+                                )}
+                              </button>
+                            ) : null}
                             {stageMeta.nextStage && stageMeta.nextLabel ? (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-primary"
+                                className="icon-btn"
+                                style={{ width: "22px", height: "22px" }}
                                 onClick={() => onAdvanceStage(record.id)}
-                                title={stageMeta.nextLabel}
+                                title={`推进：${stageMeta.nextLabel}`}
+                                aria-label={`推进 ${record.company}`}
                               >
-                                <ArrowRight size={12} />
+                                <ArrowRight size={11} />
                               </button>
                             ) : null}
                           </div>

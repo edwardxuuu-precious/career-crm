@@ -26,7 +26,7 @@ export function Toast({ toast, canUndo, onUndo, onDismiss }: ToastProps) {
           onClick={onDismiss}
           aria-label="关闭提示"
         >
-          <X size={14} />
+          <X size={13} />
         </button>
       </div>
     </div>

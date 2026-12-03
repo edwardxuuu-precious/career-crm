@@ -1,36 +1,76 @@
-import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
-import { classifyDistrict, isUnreadHot } from "../domain/filters.ts";
-import { isStageId, STAGE_MAP, STAGES } from "../domain/stages.ts";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink, PanelRightOpen } from "lucide-react";
+import { getCompanyAvatar } from "../domain/avatar.ts";
+import { classifyDistrict } from "../domain/filters.ts";
+import { getEffectiveNextAction, getRottingInfo, isUnreadHot } from "../domain/rotting.ts";
+import { isPriority, isStageId, PRIORITIES, STAGE_MAP, STAGES } from "../domain/stages.ts";
 import type {
   FilterState,
   JobRecord,
+  Priority,
   SortField,
   StageId,
 } from "../domain/types.ts";
-import {
-  copyTextToClipboard,
-  getPriorityBadgeClass,
-  getSafeExternalUrl,
-  getStatusStripParts,
-} from "./JobCard.tsx";
+import type { UpdateJobOptions } from "../state/useCareerStore.ts";
+import { BulkActionBar } from "./BulkActionBar.tsx";
+import { copyTextToClipboard, getSafeExternalUrl } from "./uiHelpers.ts";
 
 interface TableViewProps {
   records: JobRecord[];
   filter: FilterState;
+  selectedIds: ReadonlySet<string>;
   onUpdateFilter: (patch: Partial<FilterState>) => void;
+  onResetFilter: () => void;
   onChangeStage: (id: string, nextStage: StageId) => void;
+  onUpdateRecord: (
+    id: string,
+    patch: Partial<JobRecord>,
+    options?: UpdateJobOptions
+  ) => void;
   onOpenDetail: (id: string) => void;
+  onCopySuccess?: (company: string) => void;
+  onToggleSelect: (id: string) => void;
+  onSelectMany: (ids: readonly string[], mode?: "set" | "add" | "remove") => void;
+  onClearSelection: () => void;
+  onBulkChangeStage: (ids: readonly string[] | ReadonlySet<string>, nextStage: StageId) => void;
+  onBulkChangePriority: (
+    ids: readonly string[] | ReadonlySet<string>,
+    priority: Priority
+  ) => void;
+  onBulkSetDueDate: (
+    ids: readonly string[] | ReadonlySet<string>,
+    nextDueDate?: string
+  ) => void;
+  onBulkDelete: (ids: readonly string[] | ReadonlySet<string>) => void;
+}
+
+interface SalaryDraft {
+  id: string;
+  salary: string;
+  salaryMin: string;
 }
 
 export function TableView({
   records,
   filter,
+  selectedIds,
   onUpdateFilter,
+  onResetFilter,
   onChangeStage,
+  onUpdateRecord,
   onOpenDetail,
+  onCopySuccess,
+  onToggleSelect,
+  onSelectMany,
+  onClearSelection,
+  onBulkChangeStage,
+  onBulkChangePriority,
+  onBulkSetDueDate,
+  onBulkDelete,
 }: TableViewProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [salaryDraft, setSalaryDraft] = useState<SalaryDraft | null>(null);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!copiedId) return;
@@ -38,13 +78,29 @@ export function TableView({
     return () => window.clearTimeout(timer);
   }, [copiedId]);
 
+  const visibleIds = records.map((r) => r.id);
+  const selectedVisibleCount = visibleIds.filter((id) => selectedIds.has(id)).length;
+  const allVisibleSelected =
+    records.length > 0 && selectedVisibleCount === records.length;
+  const someVisibleSelected =
+    selectedVisibleCount > 0 && selectedVisibleCount < records.length;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
   const handleSortClick = (field: SortField) => {
     if (filter.sortBy === field) {
       onUpdateFilter({ sortDir: filter.sortDir === "asc" ? "desc" : "asc" });
     } else {
       onUpdateFilter({
         sortBy: field,
-        sortDir: field === "salary" || field === "time" ? "desc" : "asc",
+        sortDir:
+          field === "urgency" || field === "salary" || field === "time"
+            ? "desc"
+            : "asc",
       });
     }
   };
@@ -58,203 +114,384 @@ export function TableView({
     const ok = await copyTextToClipboard(record.script);
     if (ok) {
       setCopiedId(record.id);
+      onCopySuccess?.(record.company);
     }
+  };
+
+  const commitSalaryDraft = () => {
+    if (!salaryDraft) return;
+    const parsedMin = Number(salaryDraft.salaryMin);
+    onUpdateRecord(
+      salaryDraft.id,
+      {
+        salary: salaryDraft.salary.trim() || "面议",
+        salaryMin: Number.isFinite(parsedMin) ? Math.max(0, parsedMin) : 0,
+      },
+      { recordUndo: true, undoLabel: "撤销行内修改薪资" }
+    );
+    setSalaryDraft(null);
   };
 
   if (records.length === 0) {
     return (
-      <section className="panel empty-state">
-        <h3>当前筛选条件下暂无数据</h3>
-        <p>请调整上方筛选条件或切换阶段查看明细列表。</p>
+      <section className="empty-state">
+        <h3>当前筛选条件下暂无机会</h3>
+        <p>请调整右上角筛选条件，或切换左侧智能视图。</p>
+        <button type="button" className="btn btn-sm" onClick={onResetFilter}>
+          重置全部筛选
+        </button>
       </section>
     );
   }
 
   return (
-    <section className="panel table-wrap" aria-label="岗位明细表格">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>
-              <button
-                type="button"
-                className={`th-sort-btn ${filter.sortBy === "priority" ? "active" : ""}`}
-                onClick={() => handleSortClick("priority")}
-              >
-                <span>优先级</span>
-                {renderSortArrow("priority")}
-              </button>
-            </th>
-            <th>
-              <button
-                type="button"
-                className={`th-sort-btn ${filter.sortBy === "company" ? "active" : ""}`}
-                onClick={() => handleSortClick("company")}
-              >
-                <span>公司 / 岗位</span>
-                {renderSortArrow("company")}
-              </button>
-            </th>
-            <th>
-              <button
-                type="button"
-                className={`th-sort-btn ${filter.sortBy === "salary" ? "active" : ""}`}
-                onClick={() => handleSortClick("salary")}
-              >
-                <span>薪资</span>
-                {renderSortArrow("salary")}
-              </button>
-            </th>
-            <th>当前阶段</th>
-            <th>JD / 切入方向</th>
-            <th>
-              <button
-                type="button"
-                className={`th-sort-btn ${filter.sortBy === "time" ? "active" : ""}`}
-                onClick={() => handleSortClick("time")}
-              >
-                <span>最新动态</span>
-                {renderSortArrow("time")}
-              </button>
-            </th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((record) => {
-            const hot = isUnreadHot(record);
-            const stageMeta = STAGE_MAP[record.stage];
-            const district = classifyDistrict(record.district, record.address);
-            const safeUrl = getSafeExternalUrl(record.url);
-            const statusParts = getStatusStripParts(record.lastStatus, hot);
-            const preview =
-              record.pitchAngle?.trim() ||
-              record.jdSummary?.trim() ||
-              record.strategy.trim() ||
-              "—";
+    <>
+      <section className="table-view-wrap" aria-label="全部机会电子表格">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th style={{ width: "36px", textAlign: "center" }}>
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={() =>
+                    onSelectMany(visibleIds, allVisibleSelected ? "remove" : "add")
+                  }
+                  aria-label="全选当前列表"
+                />
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className={`th-sort-btn ${filter.sortBy === "company" ? "active" : ""}`}
+                  onClick={() => handleSortClick("company")}
+                >
+                  <span>公司 / 岗位</span>
+                  {renderSortArrow("company")}
+                </button>
+              </th>
+              <th>阶段</th>
+              <th>
+                <button
+                  type="button"
+                  className={`th-sort-btn ${filter.sortBy === "priority" ? "active" : ""}`}
+                  onClick={() => handleSortClick("priority")}
+                >
+                  <span>优先级</span>
+                  {renderSortArrow("priority")}
+                </button>
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className={`th-sort-btn ${filter.sortBy === "salary" ? "active" : ""}`}
+                  onClick={() => handleSortClick("salary")}
+                >
+                  <span>薪资</span>
+                  {renderSortArrow("salary")}
+                </button>
+              </th>
+              <th>区域</th>
+              <th>
+                <button
+                  type="button"
+                  className={`th-sort-btn ${filter.sortBy === "urgency" ? "active" : ""}`}
+                  onClick={() => handleSortClick("urgency")}
+                >
+                  <span>下一步 / 截止日</span>
+                  {renderSortArrow("urgency")}
+                </button>
+              </th>
+              <th>
+                <button
+                  type="button"
+                  className={`th-sort-btn ${filter.sortBy === "time" ? "active" : ""}`}
+                  onClick={() => handleSortClick("time")}
+                >
+                  <span>最新进展</span>
+                  {renderSortArrow("time")}
+                </button>
+              </th>
+              <th style={{ width: "108px" }}>操作</th>
+            </tr>
+          </thead>
 
-            return (
-              <tr key={record.id}>
-                <td>
-                  <span className={`badge ${getPriorityBadgeClass(record.priority)}`}>
-                    {record.priority}
-                  </span>
-                </td>
-                <td>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                    <div className="card-company-row">
-                      {hot ? <span className="pulse-dot" /> : null}
-                      <strong>{record.company}</strong>
-                      {district ? (
-                        <span className="badge-micro">{district}</span>
-                      ) : null}
-                    </div>
-                    <span style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>
-                      {record.role}
-                    </span>
-                    {record.sourceType || record.batchTag ? (
-                      <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
-                        {record.sourceType ? (
-                          <span className="badge-micro">{record.sourceType}</span>
-                        ) : null}
-                        {record.batchTag ? (
-                          <span className="badge-micro">{record.batchTag}</span>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </td>
-                <td className="tabular-nums" style={{ whiteSpace: "nowrap", fontWeight: 600 }}>
-                  {record.salary}
-                </td>
-                <td>
-                  <select
-                    className="table-stage-select"
-                    aria-label={`${record.company} 阶段`}
-                    value={record.stage}
-                    style={{
-                      color: stageMeta.color,
-                      backgroundColor: stageMeta.bg,
-                      borderColor: stageMeta.border,
-                    }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (isStageId(val)) {
-                        onChangeStage(record.id, val);
-                      }
-                    }}
+          <tbody>
+            {records.map((record) => {
+              const selected = selectedIds.has(record.id);
+              const hot = isUnreadHot(record);
+              const rotting = getRottingInfo(record);
+              const stageMeta = STAGE_MAP[record.stage];
+              const avatar = getCompanyAvatar(record.company);
+              const district = classifyDistrict(record.district, record.address);
+              const safeUrl = getSafeExternalUrl(record.url);
+              const nextActionText = getEffectiveNextAction(record);
+              const isEditingSalary = salaryDraft?.id === record.id;
+
+              return (
+                <tr
+                  key={record.id}
+                  className={selected ? "row-selected" : ""}
+                  onClick={() => onOpenDetail(record.id)}
+                >
+                  <td
+                    style={{ textAlign: "center" }}
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    {STAGES.map((stage) => (
-                      <option key={stage.id} value={stage.id}>
-                        {stage.label}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <div className="table-preview" title={preview}>
-                    {preview}
-                  </div>
-                </td>
-                <td>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-                    <span
-                      className="tabular-nums"
-                      style={{ fontSize: "11.5px", color: "var(--text-muted)" }}
-                    >
-                      {record.lastTime}
-                    </span>
-                    <span
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => onToggleSelect(record.id)}
+                      aria-label={`选择 ${record.company}`}
+                    />
+                  </td>
+
+                  <td>
+                    <div className="table-cell-company">
+                      <span
+                        className="company-avatar md"
+                        style={{ backgroundColor: avatar.bg, color: avatar.fg }}
+                        aria-hidden="true"
+                      >
+                        {avatar.initials}
+                      </span>
+                      <div className="table-company-text">
+                        <div className="table-company-name">
+                          {hot ? <span className="pulse-dot" title="未读急回" /> : null}
+                          <span>{record.company}</span>
+                        </div>
+                        <span className="table-role-sub" title={record.role}>
+                          {record.role}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span
+                        className="stage-dot"
+                        style={{ backgroundColor: stageMeta.color }}
+                      />
+                      <select
+                        className="table-inline-select"
+                        aria-label={`${record.company} 阶段`}
+                        value={record.stage}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (isStageId(val)) {
+                            onChangeStage(record.id, val);
+                          }
+                        }}
+                      >
+                        {STAGES.map((stage) => (
+                          <option key={stage.id} value={stage.id}>
+                            {stage.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </td>
+
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <select
+                      className="table-inline-select"
+                      aria-label={`${record.company} 优先级`}
+                      value={record.priority}
                       style={{
-                        fontSize: "12.5px",
-                        color: hot ? "var(--hot)" : "var(--text-primary)",
-                        maxWidth: "240px",
+                        color:
+                          record.priority === "P0"
+                            ? "var(--p0-color)"
+                            : record.priority === "P1"
+                              ? "var(--p1-color)"
+                              : "var(--text-secondary)",
+                        fontWeight: record.priority === "P0" ? 600 : 500,
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (isPriority(val) && val !== record.priority) {
+                          onUpdateRecord(
+                            record.id,
+                            { priority: val },
+                            { recordUndo: true, undoLabel: `撤销修改 ${record.company} 优先级` }
+                          );
+                        }
                       }}
                     >
-                      {statusParts.prefix ? <strong>{statusParts.prefix}</strong> : null}
-                      {statusParts.text}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <div className="table-ops">
-                    {safeUrl ? (
-                      <a
-                        href={safeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-sm"
-                        title="打开原岗位 JD"
+                      {PRIORITIES.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+
+                  <td onClick={(e) => e.stopPropagation()}>
+                    {isEditingSalary && salaryDraft ? (
+                      <div
+                        className="table-salary-edit"
+                        onBlur={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget)) {
+                            commitSalaryDraft();
+                          }
+                        }}
                       >
-                        <span>JD</span>
-                        <ExternalLink size={12} />
-                      </a>
-                    ) : null}
-                    {record.script.trim() ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          style={{ width: "84px" }}
+                          value={salaryDraft.salary}
+                          onChange={(e) =>
+                            setSalaryDraft({ ...salaryDraft, salary: e.target.value })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitSalaryDraft();
+                            if (e.key === "Escape") setSalaryDraft(null);
+                          }}
+                          aria-label="编辑薪资展示"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          style={{ width: "44px" }}
+                          value={salaryDraft.salaryMin}
+                          onChange={(e) =>
+                            setSalaryDraft({ ...salaryDraft, salaryMin: e.target.value })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitSalaryDraft();
+                            if (e.key === "Escape") setSalaryDraft(null);
+                          }}
+                          aria-label="编辑起薪下限"
+                        />
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        className="btn btn-sm"
-                        onClick={() => void handleCopy(record)}
-                        title="复制沟通话术"
+                        className="table-salary-btn tabular-nums"
+                        style={{
+                          color:
+                            record.salaryMin >= 30
+                              ? "var(--accent-hover)"
+                              : "var(--text-primary)",
+                        }}
+                        onClick={() =>
+                          setSalaryDraft({
+                            id: record.id,
+                            salary: record.salary,
+                            salaryMin: String(record.salaryMin),
+                          })
+                        }
+                        title="点击行内编辑薪资"
                       >
-                        {copiedId === record.id ? <Check size={12} /> : <Copy size={12} />}
-                        <span>{copiedId === record.id ? "✓" : "话术"}</span>
+                        {record.salary}
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      onClick={() => onOpenDetail(record.id)}
-                    >
-                      详情
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </section>
+                    )}
+                  </td>
+
+                  <td style={{ whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
+                    {district}
+                  </td>
+
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div className="table-next-cell">
+                      <span className="table-next-text" title={nextActionText}>
+                        {nextActionText}
+                      </span>
+                      <div className="table-due-meta">
+                        <input
+                          type="date"
+                          className="due-date-input tabular-nums"
+                          style={{ height: "20px", fontSize: "11px" }}
+                          value={record.nextDueDate ?? ""}
+                          onChange={(e) =>
+                            onUpdateRecord(
+                              record.id,
+                              { nextDueDate: e.target.value || undefined },
+                              { recordUndo: true, undoLabel: "撤销修改跟进截止日" }
+                            )
+                          }
+                          aria-label={`${record.company} 跟进截止日`}
+                        />
+                        {rotting.level !== "none" ? (
+                          <span className={`rotting-tag ${rotting.level} tabular-nums`}>
+                            {rotting.label}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                      <span
+                        className="table-preview"
+                        style={{ color: hot ? "var(--hot)" : "var(--text-secondary)" }}
+                        title={record.lastStatus}
+                      >
+                        {record.lastStatus || "—"}
+                      </span>
+                      <span
+                        className="tabular-nums"
+                        style={{ fontSize: "11px", color: "var(--text-muted)" }}
+                      >
+                        {record.lastTime || "—"}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div className="table-ops">
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="icon-btn"
+                          title="打开 JD"
+                          aria-label={`打开 ${record.company} JD`}
+                        >
+                          <ExternalLink size={12} />
+                        </a>
+                      ) : null}
+                      {record.script.trim() ? (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => void handleCopy(record)}
+                          title="复制沟通话术"
+                          aria-label={`复制 ${record.company} 话术`}
+                        >
+                          {copiedId === record.id ? <Check size={12} /> : <Copy size={12} />}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => onOpenDetail(record.id)}
+                        title="打开详情"
+                        aria-label={`打开 ${record.company} 详情`}
+                      >
+                        <PanelRightOpen size={12} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <BulkActionBar
+        selectedCount={selectedIds.size}
+        onBulkChangeStage={(stage) => onBulkChangeStage(selectedIds, stage)}
+        onBulkChangePriority={(prio) => onBulkChangePriority(selectedIds, prio)}
+        onBulkSetDueDate={(date) => onBulkSetDueDate(selectedIds, date)}
+        onBulkDelete={() => onBulkDelete(selectedIds)}
+        onClearSelection={onClearSelection}
+      />
+    </>
   );
 }
