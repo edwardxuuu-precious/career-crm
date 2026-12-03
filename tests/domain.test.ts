@@ -1,4 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { getCompanyAvatar } from "../src/domain/avatar.ts";
+import {
+  applyBulkDelete,
+  applyBulkDueDateChange,
+  applyBulkPriorityChange,
+  applyBulkStageChange,
+} from "../src/domain/bulk.ts";
 import { escapeCsvCell, recordsToCsv } from "../src/domain/csv.ts";
 import {
   classifyDistrict,
@@ -14,11 +21,21 @@ import {
 } from "../src/domain/filters.ts";
 import { computeInsights } from "../src/domain/insights.ts";
 import { findPrivacyWarnings } from "../src/domain/privacy.ts";
-import { PRIORITIES, STAGE_IDS, STAGES } from "../src/domain/stages.ts";
-import type { JobRecord } from "../src/domain/types.ts";
 import {
+  getEffectiveNextAction,
+  getRottingInfo,
+  getUrgencyScore,
+  isRottingOrDue,
+} from "../src/domain/rotting.ts";
+import { getSmartListPreset } from "../src/domain/smartLists.ts";
+import { PRIORITIES, STAGE_IDS, STAGES } from "../src/domain/stages.ts";
+import type { JobRecord, SmartListId } from "../src/domain/types.ts";
+import {
+  addDaysIsoDate,
   DEFAULT_WORKSPACE_CONFIG,
+  formatIsoDate,
   formatNowStamp,
+  isValidIsoDate,
   normalizeJobRecord,
   parseDataFilePayload,
 } from "../src/domain/validation.ts";
@@ -164,7 +181,7 @@ describe("domain/filters", () => {
     ).toBe(false);
   });
 
-  it("classifies salary tiers and matches salary filters", () => {
+  it("classifies salary tiers and matches salary filters including 30plus", () => {
     expect(getSalaryTier(45)).toBe("40plus");
     expect(getSalaryTier(40)).toBe("40plus");
     expect(getSalaryTier(39)).toBe("30_39");
@@ -180,12 +197,17 @@ describe("domain/filters", () => {
     expect(matchesSalary(0, "all")).toBe(true);
     expect(matchesSalary(35, "30_39")).toBe(true);
     expect(matchesSalary(35, "40plus")).toBe(false);
+    expect(matchesSalary(30, "30plus")).toBe(true);
+    expect(matchesSalary(42, "30plus")).toBe(true);
+    expect(matchesSalary(29, "30plus")).toBe(false);
   });
 
   it("checks default filter state and extracts unique sorted filter options", () => {
     expect(isDefaultFilter({ ...DEFAULT_FILTER })).toBe(true);
     expect(isDefaultFilter({ ...DEFAULT_FILTER, unreadOnly: true })).toBe(false);
-    expect(isDefaultFilter({ ...DEFAULT_FILTER, sortDir: "desc" })).toBe(false);
+    expect(isDefaultFilter({ ...DEFAULT_FILTER, rottingOnly: true })).toBe(false);
+    expect(isDefaultFilter({ ...DEFAULT_FILTER, onlyArchive: true })).toBe(false);
+    expect(isDefaultFilter({ ...DEFAULT_FILTER, sortDir: "asc" })).toBe(false);
 
     const options = getFilterOptions([
       makeRecord({ batchTag: "新筛100家", district: "科技园" }),
@@ -198,7 +220,8 @@ describe("domain/filters", () => {
     expect(options.districts).toEqual(["福田", "南山", "上海"]);
   });
 
-  it("filters across search fields and structured facets", () => {
+  it("filters across search fields, rottingOnly, onlyArchive, and structured facets", () => {
+    const ref = new Date(2026, 3, 15, 14, 0, 0, 0);
     const records = [
       makeRecord({
         id: "1",
@@ -211,7 +234,9 @@ describe("domain/filters", () => {
         batchTag: "首批跟进",
         sourceType: "BOSS实时在招",
         recruiter: "张先生",
+        lastTime: "2026-04-13 10:00",
         lastStatus: "【未读消息】发作品集",
+        nextAction: "发送定制报价方案",
         jdSummary: "负责企业级 Agent 定价",
         pitchAngle: "PILOT转ARR",
         tags: ["AI商业化"],
@@ -225,6 +250,7 @@ describe("domain/filters", () => {
         salaryMin: 25,
         district: "坂田",
         batchTag: "新筛100家",
+        lastTime: "待投递",
         jdSummary: "",
       }),
       makeRecord({
@@ -236,54 +262,66 @@ describe("domain/filters", () => {
         salaryMin: 15,
         district: "民治",
         batchTag: "历史同步",
+        lastTime: "2026-04-01 10:00",
       }),
     ];
 
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, search: "agent" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, search: "agent" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, search: "pilot" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, search: "定制报价" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, search: "张先生" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, search: "pilot" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, search: "ai商业化" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, search: "张先生" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, onlyActive: true }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, search: "ai商业化" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, unreadOnly: true }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, onlyActive: true }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, backlogOnly: true }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, unreadOnly: true }, ref).map((r) => r.id)
+    ).toEqual(["1"]);
+    expect(
+      filterRecords(records, { ...DEFAULT_FILTER, rottingOnly: true }, ref).map((r) => r.id)
+    ).toEqual(["1"]);
+    expect(
+      filterRecords(records, { ...DEFAULT_FILTER, backlogOnly: true }, ref).map((r) => r.id)
     ).toEqual(["2"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, hasJdOnly: true }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, onlyArchive: true }, ref).map((r) => r.id)
+    ).toEqual(["3"]);
+    expect(
+      filterRecords(records, { ...DEFAULT_FILTER, hasJdOnly: true }, ref).map((r) => r.id)
     ).toEqual(["1"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, district: "龙岗" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, district: "龙岗" }, ref).map((r) => r.id)
     ).toEqual(["2"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, batch: "新筛100家" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, batch: "新筛100家" }, ref).map((r) => r.id)
     ).toEqual(["2"]);
     expect(
       filterRecords(
         [...records, makeRecord({ id: "4", batchTag: "" })],
-        { ...DEFAULT_FILTER, batch: "未分组" }
+        { ...DEFAULT_FILTER, batch: "未分组" },
+        ref
       ).map((r) => r.id)
     ).toEqual(["4"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, priority: "P2" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, priority: "P2" }, ref).map((r) => r.id)
     ).toEqual(["3"]);
     expect(
-      filterRecords(records, { ...DEFAULT_FILTER, salary: "40plus" }).map((r) => r.id)
+      filterRecords(records, { ...DEFAULT_FILTER, salary: "40plus" }, ref).map((r) => r.id)
     ).toEqual(["1"]);
   });
 
-  it("sorts without mutating input across priority, time, salary, and company", () => {
+  it("sorts without mutating input across urgency, priority, time, salary, and company", () => {
+    const ref = new Date(2026, 3, 15, 12, 0, 0, 0);
     const input = [
       makeRecord({
         id: "p1",
@@ -318,7 +356,15 @@ describe("domain/filters", () => {
     ];
     const originalOrder = input.map((r) => r.id);
 
-    const byPriorityAsc = sortRecords(input, "priority", "asc");
+    const byUrgencyDesc = sortRecords(input, "urgency", "desc", ref);
+    expect(byUrgencyDesc.map((r) => r.id)).toEqual([
+      "p0-hot",
+      "p0-cold-low",
+      "p0-cold-high",
+      "p1",
+    ]);
+
+    const byPriorityAsc = sortRecords(input, "priority", "asc", ref);
     expect(byPriorityAsc.map((r) => r.id)).toEqual([
       "p0-hot",
       "p0-cold-high",
@@ -327,7 +373,7 @@ describe("domain/filters", () => {
     ]);
     expect(input.map((r) => r.id)).toEqual(originalOrder);
 
-    const byPriorityDesc = sortRecords(input, "priority", "desc");
+    const byPriorityDesc = sortRecords(input, "priority", "desc", ref);
     expect(byPriorityDesc.map((r) => r.id)).toEqual([
       "p1",
       "p0-cold-low",
@@ -335,21 +381,21 @@ describe("domain/filters", () => {
       "p0-hot",
     ]);
 
-    expect(sortRecords(input, "time", "desc").map((r) => r.id)).toEqual([
+    expect(sortRecords(input, "time", "desc", ref).map((r) => r.id)).toEqual([
       "p1",
       "p0-cold-high",
       "p0-hot",
       "p0-cold-low",
     ]);
 
-    expect(sortRecords(input, "salary", "desc").map((r) => r.id)).toEqual([
+    expect(sortRecords(input, "salary", "desc", ref).map((r) => r.id)).toEqual([
       "p0-cold-high",
       "p0-hot",
       "p1",
       "p0-cold-low",
     ]);
 
-    expect(sortRecords(input, "company", "asc").map((r) => r.company)).toEqual([
+    expect(sortRecords(input, "company", "asc", ref).map((r) => r.company)).toEqual([
       "丙公司",
       "丁公司",
       "甲公司",
@@ -358,8 +404,245 @@ describe("domain/filters", () => {
   });
 });
 
+describe("domain/rotting & domain/avatar & domain/smartLists", () => {
+  it("computes due-date and SLA rotting levels accurately across stages", () => {
+    const now = new Date(2026, 3, 15, 14, 0, 0, 0);
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "rejected", nextDueDate: "2026-04-10", lastTime: "2026-04-01 10:00" }),
+        now
+      )
+    ).toEqual({ level: "none", daysStale: 0, label: "", isOverdue: false });
+
+    expect(
+      getRottingInfo(makeRecord({ stage: "todo_apply", lastTime: "待投递" }), now)
+    ).toEqual({ level: "none", daysStale: 0, label: "", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "todo_apply", nextDueDate: "2026-04-14" }),
+        now
+      )
+    ).toEqual({ level: "critical", daysStale: 1, label: "逾期 1 天", isOverdue: true });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "resume_review", nextDueDate: "2026-04-12" }),
+        now
+      )
+    ).toEqual({ level: "critical", daysStale: 3, label: "逾期 3 天", isOverdue: true });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "resume_review", nextDueDate: "2026-04-15" }),
+        now
+      )
+    ).toEqual({ level: "due", daysStale: 0, label: "今日到期", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({
+          stage: "action_now",
+          lastTime: "2026-04-10 10:00",
+          nextDueDate: "2026-04-17",
+        }),
+        now
+      )
+    ).toEqual({ level: "none", daysStale: 0, label: "", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "action_now", lastTime: "2026-04-14 10:00" }),
+        now
+      )
+    ).toEqual({ level: "warning", daysStale: 1, label: "停滞 1 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "action_now", lastTime: "2026-04-13 10:00" }),
+        now
+      )
+    ).toEqual({ level: "critical", daysStale: 2, label: "停滞 2 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "read_waiting", lastTime: "2026-04-13 10:00" }),
+        now
+      )
+    ).toEqual({ level: "warning", daysStale: 2, label: "停滞 2 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "resume_review", lastTime: "2026-04-11 10:00" }),
+        now
+      )
+    ).toEqual({ level: "warning", daysStale: 4, label: "停滞 4 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "resume_review", lastTime: "2026-04-08 10:00" }),
+        now
+      )
+    ).toEqual({ level: "critical", daysStale: 7, label: "停滞 7 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "sent_unread", lastTime: "2026-04-12 10:00" }),
+        now
+      )
+    ).toEqual({ level: "warning", daysStale: 3, label: "停滞 3 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "interviewing", lastTime: "2026-04-12 10:00" }),
+        now
+      )
+    ).toEqual({ level: "warning", daysStale: 3, label: "停滞 3 天", isOverdue: false });
+
+    expect(
+      getRottingInfo(
+        makeRecord({ stage: "interviewing", lastTime: "2026-04-20 10:00" }),
+        now
+      ).level
+    ).toBe("none");
+
+    expect(
+      isRottingOrDue(
+        makeRecord({ stage: "read_waiting", lastTime: "2026-04-10 10:00" }),
+        now
+      )
+    ).toBe(true);
+  });
+
+  it("derives effective next actions and deterministic urgency scores", () => {
+    const now = new Date(2026, 3, 15, 14, 0, 0, 0);
+
+    expect(
+      getEffectiveNextAction(makeRecord({ stage: "read_waiting", nextAction: "  发体验建议卡片  " }))
+    ).toBe("发体验建议卡片");
+    expect(getEffectiveNextAction(makeRecord({ stage: "action_now" }))).toBe(
+      "回复最新消息并推进"
+    );
+    expect(getEffectiveNextAction(makeRecord({ stage: "interviewing" }))).toBe(
+      "准备下一轮面试与复盘"
+    );
+    expect(getEffectiveNextAction(makeRecord({ stage: "todo_apply" }))).toBe(
+      "核对在招岗位并发脱敏首触"
+    );
+    expect(getEffectiveNextAction(makeRecord({ stage: "rejected" }))).toBe("已归档");
+
+    const unreadHot = makeRecord({
+      stage: "action_now",
+      priority: "P0",
+      lastStatus: "【未读消息】约面",
+      lastTime: "2026-04-15 11:00",
+    });
+    const overdue = makeRecord({
+      stage: "resume_review",
+      priority: "P0",
+      nextDueDate: "2026-04-13",
+      lastTime: "2026-04-14 11:00",
+    });
+    const interview = makeRecord({
+      stage: "interviewing",
+      priority: "P0",
+      lastTime: "2026-04-15 09:00",
+    });
+    const dueToday = makeRecord({
+      stage: "resume_review",
+      priority: "P0",
+      nextDueDate: "2026-04-15",
+      lastTime: "2026-04-14 11:00",
+    });
+    const archived = makeRecord({
+      stage: "rejected",
+      priority: "P0",
+      lastTime: "2026-04-15 12:00",
+    });
+
+    expect(getUrgencyScore(unreadHot, now)).toBeGreaterThan(getUrgencyScore(overdue, now));
+    expect(getUrgencyScore(overdue, now)).toBeGreaterThan(getUrgencyScore(interview, now));
+    expect(getUrgencyScore(interview, now)).toBeGreaterThan(getUrgencyScore(dueToday, now));
+    expect(getUrgencyScore(dueToday, now)).toBeGreaterThan(0);
+    expect(getUrgencyScore(archived, now)).toBeLessThan(0);
+  });
+
+  it("generates deterministic company monograms stripping city prefixes", () => {
+    expect(getCompanyAvatar("深圳量匠智造科技").initials).toBe("量匠");
+    expect(getCompanyAvatar("Looki").initials).toBe("LO");
+    expect(getCompanyAvatar("美亚奇科技").initials).toBe("美亚");
+    expect(getCompanyAvatar("AI Lab").initials).toBe("AI");
+    expect(getCompanyAvatar("  ").initials).toBe("?");
+
+    const first = getCompanyAvatar("星澜智行");
+    const second = getCompanyAvatar("星澜智行");
+    expect(first).toEqual(second);
+    expect(first.bg).toMatch(/^#[0-9A-F]{6}$/i);
+    expect(first.fg).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+
+  it("provides smart-list presets for every SmartListId", () => {
+    const ids: SmartListId[] = [
+      "all_records",
+      "inbox_priority",
+      "unread_hot",
+      "rotting",
+      "interviewing",
+      "action_now",
+      "p0_resume",
+      "todo_apply",
+      "salary_30plus",
+      "archive",
+    ];
+    for (const id of ids) {
+      const preset = getSmartListPreset(id);
+      expect(preset.id).toBe(id);
+      expect(preset.label.length).toBeGreaterThan(0);
+    }
+    expect(getSmartListPreset("rotting").filter.rottingOnly).toBe(true);
+    expect(getSmartListPreset("salary_30plus").filter.salary).toBe("30plus");
+    expect(getSmartListPreset("archive").filter.onlyArchive).toBe(true);
+  });
+});
+
+describe("domain/bulk", () => {
+  it("performs atomic stage, priority, due-date, and delete operations without mutating inputs", () => {
+    const records = [
+      makeRecord({ id: "a", stage: "read_waiting", priority: "P1", lastTime: "2026-04-10 09:00" }),
+      makeRecord({ id: "b", stage: "resume_review", priority: "P2", lastTime: "2026-04-11 09:00" }),
+      makeRecord({ id: "c", stage: "resume_review", priority: "P0", lastTime: "2026-04-12 09:00" }),
+    ];
+
+    const stageRes = applyBulkStageChange(records, ["a", "b"], "resume_review", "2026-04-15 10:00");
+    expect(stageRes.changedCount).toBe(1);
+    expect(stageRes.records[0]?.stage).toBe("resume_review");
+    expect(stageRes.records[0]?.history[0]?.event).toContain("已读未回 → 已发简历");
+    expect(stageRes.records[1]).toBe(records[1]);
+    expect(records[0]?.stage).toBe("read_waiting");
+
+    const prioRes = applyBulkPriorityChange(records, ["a", "c"], "P0");
+    expect(prioRes.changedCount).toBe(1);
+    expect(prioRes.records[0]?.priority).toBe("P0");
+
+    const dueRes = applyBulkDueDateChange(records, ["a", "b"], "2026-04-16");
+    expect(dueRes.changedCount).toBe(2);
+    expect(dueRes.records[0]?.nextDueDate).toBe("2026-04-16");
+    expect(dueRes.records[2]?.nextDueDate).toBeUndefined();
+
+    const clearedRes = applyBulkDueDateChange(dueRes.records, ["a"], undefined);
+    expect(clearedRes.changedCount).toBe(1);
+    expect(clearedRes.records[0]?.nextDueDate).toBeUndefined();
+
+    const delRes = applyBulkDelete(records, ["a", "c"]);
+    expect(delRes.deletedCount).toBe(2);
+    expect(delRes.records.map((r) => r.id)).toEqual(["b"]);
+  });
+});
+
 describe("domain/insights", () => {
-  it("computes funnel, active salary average, buckets, and priority-stage matrix", () => {
+  it("computes funnel, rotting counts, active salary average, buckets, and priority-stage matrix", () => {
+    const ref = new Date(2026, 3, 15, 14, 0, 0, 0);
     const sample = [
       makeRecord({
         id: "1",
@@ -369,7 +652,9 @@ describe("domain/insights", () => {
         district: "科技园",
         batchTag: "批次A",
         sourceType: "官网核验",
+        lastTime: "2026-04-15 10:00",
         lastStatus: "【新回复】约面",
+        nextDueDate: "2026-04-15",
         jdSummary: "有JD",
       }),
       makeRecord({
@@ -380,7 +665,9 @@ describe("domain/insights", () => {
         district: "南山",
         batchTag: "批次A",
         sourceType: "BOSS实时在招",
+        lastTime: "2026-04-13 10:00",
         lastStatus: "【未读消息】发简历",
+        nextDueDate: "2026-04-14",
         jdSummary: "",
       }),
       makeRecord({
@@ -389,6 +676,7 @@ describe("domain/insights", () => {
         priority: "P1",
         salaryMin: 0,
         district: "福田",
+        lastTime: "2026-04-14 10:00",
         batchTag: "",
         sourceType: "",
       }),
@@ -400,6 +688,7 @@ describe("domain/insights", () => {
         district: "上海",
         batchTag: "批次B",
         sourceType: "官网核验",
+        lastTime: "待投递",
         jdSummary: "有JD2",
       }),
       makeRecord({
@@ -410,16 +699,20 @@ describe("domain/insights", () => {
         district: "南山",
         batchTag: "批次B",
         sourceType: "BOSS实时在招",
+        lastTime: "2026-04-01 10:00",
       }),
     ];
 
-    const summary = computeInsights(sample);
+    const summary = computeInsights(sample, ref);
 
     expect(summary.totalCount).toBe(5);
     expect(summary.activeCount).toBe(3);
     expect(summary.backlogCount).toBe(1);
     expect(summary.archiveCount).toBe(1);
     expect(summary.unreadHotCount).toBe(2);
+    expect(summary.rottingCount).toBe(2);
+    expect(summary.dueTodayCount).toBe(1);
+    expect(summary.overdueCount).toBe(1);
     expect(summary.interviewingCount).toBe(1);
     expect(summary.actionNowCount).toBe(1);
     expect(summary.withJdCount).toBe(2);
@@ -444,7 +737,7 @@ describe("domain/insights", () => {
 });
 
 describe("domain/csv & domain/privacy & domain/validation", () => {
-  it("escapes CSV cells according to RFC-4180 and renders full table", () => {
+  it("escapes CSV cells according to RFC-4180 and includes nextAction and nextDueDate", () => {
     expect(escapeCsvCell(undefined)).toBe("");
     expect(escapeCsvCell(null)).toBe("");
     expect(escapeCsvCell("plain")).toBe("plain");
@@ -458,15 +751,18 @@ describe("domain/csv & domain/privacy & domain/validation", () => {
         role: "产品\n专家",
         jdSummary: "负责定价",
         pitchAngle: "切入点",
+        nextAction: "约产品VP二面",
+        nextDueDate: "2026-04-16",
       }),
     ]);
 
     const lines = csv.split("\n");
     expect(lines[0]).toBe(
-      "id,company,role,stage,priority,salary,salaryMin,district,batchTag,sourceType,lastTime,lastStatus,jdSummary,pitchAngle,strategy,url"
+      "id,company,role,stage,priority,salary,salaryMin,district,batchTag,sourceType,lastTime,lastStatus,jdSummary,pitchAngle,strategy,url,下一步动作,跟进截止日"
     );
     expect(csv).toContain('"星澜, ""AI"""');
     expect(csv).toContain('"产品\n专家"');
+    expect(csv).toContain("约产品VP二面,2026-04-16");
   });
 
   it("detects generic PII patterns and caller-supplied extra keywords only", () => {
@@ -483,11 +779,17 @@ describe("domain/csv & domain/privacy & domain/validation", () => {
     expect(findPrivacyWarnings("编号 1380013800012345 并非手机号")).toEqual([]);
   });
 
-  it("normalizes records, validates payloads, and formats round-trippable timestamps", () => {
+  it("normalizes records including optional nextAction/nextDueDate and formats dates", () => {
     expect(() => normalizeJobRecord("bad")).toThrow();
     expect(() => parseDataFilePayload(null)).toThrow();
     expect(() => parseDataFilePayload({ config: {} })).toThrow();
     expect(() => parseDataFilePayload({ records: [], config: "bad" })).toThrow();
+
+    expect(isValidIsoDate("2026-04-15")).toBe(true);
+    expect(isValidIsoDate("2026-02-30")).toBe(false);
+    expect(isValidIsoDate("2026/04/15")).toBe(false);
+    expect(formatIsoDate(new Date(2026, 3, 15))).toBe("2026-04-15");
+    expect(addDaysIsoDate(3, new Date(2026, 3, 29))).toBe("2026-05-02");
 
     const parsed = parseDataFilePayload({
       records: [
@@ -497,9 +799,17 @@ describe("domain/csv & domain/privacy & domain/validation", () => {
           stage: "invalid_stage",
           priority: "P9",
           salaryMin: -5,
+          nextAction: "  准备二面案例  ",
+          nextDueDate: "2026-04-20",
           tags: [" 标签1 ", "", 123],
           checks: { money: true, product: "yes" },
           history: [{ time: "2026-04-10", event: "投递" }, "bad"],
+        },
+        {
+          id: "x2",
+          company: "旧版兼容公司",
+          nextAction: "   ",
+          nextDueDate: "2026-02-30",
         },
       ],
     });
@@ -512,10 +822,14 @@ describe("domain/csv & domain/privacy & domain/validation", () => {
       stage: "todo_apply",
       priority: "P1",
       salaryMin: 0,
+      nextAction: "准备二面案例",
+      nextDueDate: "2026-04-20",
       tags: ["标签1"],
       checks: { money: true },
       history: [{ time: "2026-04-10", event: "投递" }],
     });
+    expect(parsed.records[1]?.nextAction).toBeUndefined();
+    expect(parsed.records[1]?.nextDueDate).toBeUndefined();
 
     const stamp = formatNowStamp(new Date(2026, 3, 15, 9, 5, 0, 0));
     expect(stamp).toBe("2026-04-15 09:05");

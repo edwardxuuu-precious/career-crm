@@ -1,3 +1,9 @@
+import {
+  addDaysIsoDate,
+  formatIsoDate,
+  formatNowStamp,
+  isValidIsoDate,
+} from "./dates.ts";
 import { isPriority, isStageId } from "./stages.ts";
 import type {
   BattlePlanSection,
@@ -7,6 +13,8 @@ import type {
   JobRecord,
   WorkspaceConfig,
 } from "./types.ts";
+
+export { addDaysIsoDate, formatIsoDate, formatNowStamp, isValidIsoDate };
 
 export const DEFAULT_WORKSPACE_CONFIG: WorkspaceConfig = {
   appTitle: "求职管理",
@@ -36,6 +44,15 @@ function readOptionalTrimmed(
   if (typeof val !== "string") return undefined;
   const trimmed = val.trim();
   return trimmed ? trimmed : undefined;
+}
+
+function readOptionalIsoDate(
+  obj: Record<string, unknown>,
+  key: string
+): string | undefined {
+  const trimmed = readOptionalTrimmed(obj, key);
+  if (!trimmed || !isValidIsoDate(trimmed)) return undefined;
+  return trimmed;
 }
 
 function readNonNegativeNumber(
@@ -185,6 +202,12 @@ export function normalizeJobRecord(raw: unknown, index = 0): JobRecord {
     tags: readStringArray(raw.tags),
   };
 
+  const nextAction = readOptionalTrimmed(raw, "nextAction");
+  if (nextAction) record.nextAction = nextAction;
+
+  const nextDueDate = readOptionalIsoDate(raw, "nextDueDate");
+  if (nextDueDate) record.nextDueDate = nextDueDate;
+
   const notes = readString(raw, "notes");
   if (notes) record.notes = notes;
 
@@ -229,13 +252,4 @@ export function parseDataFilePayload(raw: unknown): DataFilePayload {
     config: normalizeWorkspaceConfig(raw.config),
     records: raw.records.map((item, idx) => normalizeJobRecord(item, idx)),
   };
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-export function formatNowStamp(date?: Date): string {
-  const d = date ?? new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }

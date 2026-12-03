@@ -8,6 +8,7 @@ export const STAGES: readonly StageMeta[] = [
     color: "#6D28D9",
     bg: "#F5F3FF",
     border: "#DDD6FE",
+    rotAfterDays: 3,
     description: "已约面试或处于各轮面试评估流程",
   },
   {
@@ -19,6 +20,7 @@ export const STAGES: readonly StageMeta[] = [
     border: "#FED7AA",
     nextStage: "resume_review",
     nextLabel: "转入已发简历",
+    rotAfterDays: 1,
     description: "对方已回复或要求发简历、补充信息",
   },
   {
@@ -30,6 +32,8 @@ export const STAGES: readonly StageMeta[] = [
     border: "#BFDBFE",
     nextStage: "interviewing",
     nextLabel: "约到面试",
+    rotAfterDays: 4,
+    rotCriticalDays: 7,
     description: "简历已投递或已发送，等待用人方初筛邀约",
   },
   {
@@ -41,6 +45,7 @@ export const STAGES: readonly StageMeta[] = [
     border: "#FDE68A",
     nextStage: "resume_review",
     nextLabel: "已回复发简历",
+    rotAfterDays: 2,
     description: "开场沟通已读但未回复，适合二次破冰触达",
   },
   {
@@ -52,6 +57,7 @@ export const STAGES: readonly StageMeta[] = [
     border: "#CBD5E1",
     nextStage: "read_waiting",
     nextLabel: "已变已读",
+    rotAfterDays: 3,
     description: "已打招呼或已投递，对方尚未查看",
   },
   {

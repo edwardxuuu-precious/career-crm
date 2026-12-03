@@ -1,4 +1,5 @@
-import { classifyDistrict, getSalaryTier, isUnreadHot } from "./filters.ts";
+import { classifyDistrict, getSalaryTier } from "./filters.ts";
+import { getRottingInfo, isUnreadHot } from "./rotting.ts";
 import { PRIORITIES, STAGE_MAP, STAGES } from "./stages.ts";
 import type {
   CountBucket,
@@ -56,11 +57,18 @@ function mapToSortedBuckets(map: Map<string, number>): CountBucket[] {
     });
 }
 
-export function computeInsights(records: readonly JobRecord[]): InsightsSummary {
+export function computeInsights(
+  records: readonly JobRecord[],
+  referenceDate?: Date
+): InsightsSummary {
+  const ref = referenceDate ?? new Date();
   let activeCount = 0;
   let backlogCount = 0;
   let archiveCount = 0;
   let unreadHotCount = 0;
+  let rottingCount = 0;
+  let dueTodayCount = 0;
+  let overdueCount = 0;
   let interviewingCount = 0;
   let actionNowCount = 0;
   let withJdCount = 0;
@@ -112,6 +120,11 @@ export function computeInsights(records: readonly JobRecord[]): InsightsSummary 
     }
 
     if (isUnreadHot(record)) unreadHotCount += 1;
+    const rotting = getRottingInfo(record, ref);
+    if (rotting.level !== "none") rottingCount += 1;
+    if (rotting.level === "due") dueTodayCount += 1;
+    if (rotting.isOverdue) overdueCount += 1;
+
     if (record.stage === "interviewing") interviewingCount += 1;
     if (record.stage === "action_now") actionNowCount += 1;
     if (record.jdSummary?.trim()) withJdCount += 1;
@@ -139,6 +152,9 @@ export function computeInsights(records: readonly JobRecord[]): InsightsSummary 
     backlogCount,
     archiveCount,
     unreadHotCount,
+    rottingCount,
+    dueTodayCount,
+    overdueCount,
     interviewingCount,
     actionNowCount,
     withJdCount,

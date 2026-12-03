@@ -22,6 +22,8 @@ export interface StageMeta {
   border: string;
   nextStage?: StageId;
   nextLabel?: string;
+  rotAfterDays?: number;
+  rotCriticalDays?: number;
   description: string;
 }
 
@@ -60,6 +62,8 @@ export interface JobRecord {
   script: string;
   url: string;
   tags: string[];
+  nextAction?: string;
+  nextDueDate?: string;
   notes?: string;
   checks?: DueDiligenceChecks;
   jdSummary?: string;
@@ -95,15 +99,36 @@ export interface StoreReadResult {
   payload: DataFilePayload;
 }
 
-export type ViewMode = "focus" | "kanban" | "table" | "insights";
+export type ViewMode = "inbox" | "table" | "kanban" | "insights";
+
+export type SmartListId =
+  | "all_records"
+  | "inbox_priority"
+  | "unread_hot"
+  | "rotting"
+  | "interviewing"
+  | "action_now"
+  | "p0_resume"
+  | "todo_apply"
+  | "salary_30plus"
+  | "archive";
+
+export type RottingLevel = "none" | "due" | "warning" | "critical";
+
+export interface RottingInfo {
+  level: RottingLevel;
+  daysStale: number;
+  label: string;
+  isOverdue: boolean;
+}
 
 export type KanbanScope = "active5" | "with_backlog6" | "all9";
 
 export type SalaryTierId = "40plus" | "30_39" | "20_29" | "lt20" | "tbd";
 
-export type SalaryFilter = "all" | SalaryTierId;
+export type SalaryFilter = "all" | SalaryTierId | "30plus";
 
-export type SortField = "priority" | "time" | "salary" | "company";
+export type SortField = "urgency" | "priority" | "time" | "salary" | "company";
 
 export type SortDir = "asc" | "desc";
 
@@ -112,7 +137,9 @@ export interface FilterState {
   stage: StageId | "all";
   onlyActive: boolean;
   unreadOnly: boolean;
+  rottingOnly: boolean;
   backlogOnly: boolean;
+  onlyArchive: boolean;
   hasJdOnly: boolean;
   batch: string;
   district: string;
@@ -141,6 +168,9 @@ export interface InsightsSummary {
   backlogCount: number;
   archiveCount: number;
   unreadHotCount: number;
+  rottingCount: number;
+  dueTodayCount: number;
+  overdueCount: number;
   interviewingCount: number;
   actionNowCount: number;
   withJdCount: number;

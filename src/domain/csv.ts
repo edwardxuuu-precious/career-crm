@@ -17,6 +17,8 @@ const CSV_HEADERS = [
   "pitchAngle",
   "strategy",
   "url",
+  "下一步动作",
+  "跟进截止日",
 ] as const;
 
 /**
@@ -52,6 +54,8 @@ export function recordsToCsv(records: readonly JobRecord[]): string {
       record.pitchAngle ?? "",
       record.strategy,
       record.url,
+      record.nextAction ?? "",
+      record.nextDueDate ?? "",
     ];
     lines.push(row.map(escapeCsvCell).join(","));
   }

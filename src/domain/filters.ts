@@ -1,3 +1,5 @@
+import { parseTimeKey } from "./dates.ts";
+import { getUrgencyScore, isRottingOrDue, isUnreadHot } from "./rotting.ts";
 import { STAGE_MAP } from "./stages.ts";
 import type {
   FilterState,
@@ -7,19 +9,23 @@ import type {
   SalaryTierId,
 } from "./types.ts";
 
+export { isUnreadHot, parseTimeKey };
+
 export const DEFAULT_FILTER: FilterState = {
   search: "",
   stage: "all",
   onlyActive: false,
   unreadOnly: false,
+  rottingOnly: false,
   backlogOnly: false,
+  onlyArchive: false,
   hasJdOnly: false,
   batch: "all",
   district: "all",
   priority: "all",
   salary: "all",
-  sortBy: "priority",
-  sortDir: "asc",
+  sortBy: "urgency",
+  sortDir: "desc",
 };
 
 const DISTRICT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
@@ -46,9 +52,6 @@ const PRIORITY_RANK: Record<Priority, number> = {
   P1: 1,
   P2: 2,
 };
-
-const UNREAD_HOT_STATUS_RE = /【未读|未读消息|新回复|对方发来/;
-const UNREAD_HOT_TAG_RE = /未读急回/;
 
 function matchDistrictRule(text: string): string | undefined {
   for (const [pattern, canonical] of DISTRICT_RULES) {
@@ -78,145 +81,6 @@ export function classifyDistrict(district: string, address = ""): string {
   return cleanDistrict || "其他";
 }
 
-function buildLocalTimestamp(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number
-): number {
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59
-  ) {
-    return 0;
-  }
-  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return 0;
-  }
-  return date.getTime();
-}
-
-/**
- * Parse heterogeneous Chinese/ISO timestamp strings into epoch milliseconds.
- * Returns 0 for non-date status labels such as "待投递" or "未知".
- */
-export function parseTimeKey(timeStr: string, referenceDate?: Date): number {
-  const trimmed = timeStr.trim();
-  if (!trimmed) return 0;
-
-  const ref = referenceDate ?? new Date();
-
-  if (trimmed === "刚刚") {
-    return ref.getTime();
-  }
-
-  const minutesAgo = /^(\d+)\s*分钟前$/.exec(trimmed);
-  if (minutesAgo?.[1]) {
-    return ref.getTime() - Number(minutesAgo[1]) * 60_000;
-  }
-
-  const hoursAgo = /^(\d+)\s*小时前$/.exec(trimmed);
-  if (hoursAgo?.[1]) {
-    return ref.getTime() - Number(hoursAgo[1]) * 3_600_000;
-  }
-
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(trimmed)) {
-    const parsed = Date.parse(trimmed);
-    return Number.isNaN(parsed) ? 0 : parsed;
-  }
-
-  const fullDate = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::\d{1,2})?)?$/.exec(
-    trimmed
-  );
-  if (fullDate?.[1] && fullDate[2] && fullDate[3]) {
-    return buildLocalTimestamp(
-      Number(fullDate[1]),
-      Number(fullDate[2]),
-      Number(fullDate[3]),
-      fullDate[4] ? Number(fullDate[4]) : 0,
-      fullDate[5] ? Number(fullDate[5]) : 0
-    );
-  }
-
-  const shortDate = /^(\d{1,2})[-/](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2}))?$/.exec(trimmed);
-  if (shortDate?.[1] && shortDate[2]) {
-    return buildLocalTimestamp(
-      ref.getFullYear(),
-      Number(shortDate[1]),
-      Number(shortDate[2]),
-      shortDate[3] ? Number(shortDate[3]) : 0,
-      shortDate[4] ? Number(shortDate[4]) : 0
-    );
-  }
-
-  const cnDate = /^(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日(?:\s*(\d{1,2}):(\d{1,2}))?$/.exec(
-    trimmed
-  );
-  if (cnDate?.[2] && cnDate[3]) {
-    return buildLocalTimestamp(
-      cnDate[1] ? Number(cnDate[1]) : ref.getFullYear(),
-      Number(cnDate[2]),
-      Number(cnDate[3]),
-      cnDate[4] ? Number(cnDate[4]) : 0,
-      cnDate[5] ? Number(cnDate[5]) : 0
-    );
-  }
-
-  const relativeDay = /^(今天|昨天|前天)(?:\s*(\d{1,2}):(\d{1,2}))?$/.exec(trimmed);
-  if (relativeDay?.[1]) {
-    const offsetDays =
-      relativeDay[1] === "今天" ? 0 : relativeDay[1] === "昨天" ? 1 : 2;
-    const base = new Date(
-      ref.getFullYear(),
-      ref.getMonth(),
-      ref.getDate() - offsetDays,
-      relativeDay[2] ? Number(relativeDay[2]) : 0,
-      relativeDay[3] ? Number(relativeDay[3]) : 0,
-      0,
-      0
-    );
-    const hour = relativeDay[2] ? Number(relativeDay[2]) : 0;
-    const minute = relativeDay[3] ? Number(relativeDay[3]) : 0;
-    if (hour > 23 || minute > 59) return 0;
-    return base.getTime();
-  }
-
-  const timeOnly = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
-  if (timeOnly?.[1] && timeOnly[2]) {
-    return buildLocalTimestamp(
-      ref.getFullYear(),
-      ref.getMonth() + 1,
-      ref.getDate(),
-      Number(timeOnly[1]),
-      Number(timeOnly[2])
-    );
-  }
-
-  return 0;
-}
-
-export function isUnreadHot(record: JobRecord): boolean {
-  if (STAGE_MAP[record.stage].group === "archive") {
-    return false;
-  }
-  return (
-    UNREAD_HOT_STATUS_RE.test(record.lastStatus) ||
-    record.tags.some((tag) => UNREAD_HOT_TAG_RE.test(tag))
-  );
-}
-
 export function getSalaryTier(salaryMin: number): SalaryTierId {
   if (!Number.isFinite(salaryMin) || salaryMin <= 0) return "tbd";
   if (salaryMin >= 40) return "40plus";
@@ -227,6 +91,7 @@ export function getSalaryTier(salaryMin: number): SalaryTierId {
 
 export function matchesSalary(salaryMin: number, filter: SalaryFilter): boolean {
   if (filter === "all") return true;
+  if (filter === "30plus") return Number.isFinite(salaryMin) && salaryMin >= 30;
   return getSalaryTier(salaryMin) === filter;
 }
 
@@ -236,7 +101,9 @@ export function isDefaultFilter(filter: FilterState): boolean {
     filter.stage === DEFAULT_FILTER.stage &&
     filter.onlyActive === DEFAULT_FILTER.onlyActive &&
     filter.unreadOnly === DEFAULT_FILTER.unreadOnly &&
+    filter.rottingOnly === DEFAULT_FILTER.rottingOnly &&
     filter.backlogOnly === DEFAULT_FILTER.backlogOnly &&
+    filter.onlyArchive === DEFAULT_FILTER.onlyArchive &&
     filter.hasJdOnly === DEFAULT_FILTER.hasJdOnly &&
     filter.batch === DEFAULT_FILTER.batch &&
     filter.district === DEFAULT_FILTER.district &&
@@ -277,6 +144,7 @@ function matchesSearch(record: JobRecord, query: string): boolean {
     record.district,
     record.address,
     record.lastStatus,
+    record.nextAction,
     record.strategy,
     record.jdSummary,
     record.pitchAngle,
@@ -292,9 +160,11 @@ function matchesSearch(record: JobRecord, query: string): boolean {
 
 export function filterRecords(
   records: readonly JobRecord[],
-  filter: FilterState
+  filter: FilterState,
+  referenceDate?: Date
 ): JobRecord[] {
   const query = filter.search.trim().toLowerCase();
+  const ref = referenceDate ?? new Date();
 
   const filtered = records.filter((record) => {
     if (query && !matchesSearch(record, query)) return false;
@@ -303,7 +173,11 @@ export function filterRecords(
       return false;
     }
     if (filter.unreadOnly && !isUnreadHot(record)) return false;
+    if (filter.rottingOnly && !isRottingOrDue(record, ref)) return false;
     if (filter.backlogOnly && record.stage !== "todo_apply") return false;
+    if (filter.onlyArchive && STAGE_MAP[record.stage].group !== "archive") {
+      return false;
+    }
     if (filter.hasJdOnly && !record.jdSummary?.trim()) return false;
     if (
       filter.batch !== "all" &&
@@ -324,7 +198,7 @@ export function filterRecords(
     return true;
   });
 
-  return sortRecords(filtered, filter.sortBy, filter.sortDir);
+  return sortRecords(filtered, filter.sortBy, filter.sortDir, ref);
 }
 
 function compareByPriorityAsc(a: JobRecord, b: JobRecord, now: Date): number {
@@ -343,14 +217,18 @@ function compareByPriorityAsc(a: JobRecord, b: JobRecord, now: Date): number {
 export function sortRecords(
   records: readonly JobRecord[],
   sortBy: FilterState["sortBy"],
-  sortDir: FilterState["sortDir"]
+  sortDir: FilterState["sortDir"],
+  referenceDate?: Date
 ): JobRecord[] {
   const factor = sortDir === "asc" ? 1 : -1;
-  const now = new Date();
+  const now = referenceDate ?? new Date();
 
   return [...records].sort((a, b) => {
     let cmp: number;
     switch (sortBy) {
+      case "urgency":
+        cmp = getUrgencyScore(a, now) - getUrgencyScore(b, now);
+        break;
       case "priority":
         cmp = compareByPriorityAsc(a, b, now);
         break;
