@@ -1690,8 +1690,9 @@ a {
 
 .data-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
-  min-width: 960px;
+  min-width: 1020px;
 }
 
 .data-table th {
@@ -1766,7 +1767,13 @@ a {
   gap: 5px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+}
+
+.table-company-name > span:last-child {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .table-role-sub {
@@ -1775,7 +1782,6 @@ a {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 175px;
 }
 
 .table-inline-select {
@@ -1791,20 +1797,25 @@ a {
 }
 
 .table-stage-select {
-  min-width: 102px;
+  width: 98px;
 }
 
 .table-prio-select {
-  min-width: 54px;
+  width: 52px;
 }
 
 .table-salary-btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 1px solid transparent;
   background: transparent;
   padding: 3px 6px;
   border-radius: 4px;
   font-weight: 600;
   white-space: nowrap;
+  text-align: left;
 }
 
 .table-salary-btn:hover {
@@ -1831,7 +1842,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-width: 175px;
+  min-width: 0;
 }
 
 .table-next-text {
@@ -1850,7 +1861,8 @@ a {
 }
 
 .table-preview {
-  max-width: 165px;
+  display: block;
+  width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

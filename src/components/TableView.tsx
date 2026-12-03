@@ -148,6 +148,17 @@ export function TableView({
     <>
       <section className="table-view-wrap" aria-label="全部机会电子表格">
         <table className="data-table">
+          <colgroup>
+            <col style={{ width: "36px" }} />
+            <col style={{ width: "228px" }} />
+            <col style={{ width: "128px" }} />
+            <col style={{ width: "68px" }} />
+            <col style={{ width: "112px" }} />
+            <col style={{ width: "66px" }} />
+            <col style={{ width: "184px" }} />
+            <col />
+            <col style={{ width: "96px" }} />
+          </colgroup>
           <thead>
             <tr>
               <th style={{ width: "36px", textAlign: "center" }}>
@@ -390,7 +401,15 @@ export function TableView({
                     )}
                   </td>
 
-                  <td style={{ whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
+                  <td
+                    style={{
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      color: "var(--text-secondary)",
+                    }}
+                    title={district}
+                  >
                     {district}
                   </td>
 
